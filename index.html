@@ -958,7 +958,22 @@ function updateNavBadges(){
   }catch(e){}
 }
 
-function render(){
+/* keep the page where the user was when the screen is redrawn (e.g. after saving a product far down the list); a different tab starts at the top */
+let __lastRenderedTab = null;
+function keepingScroll(fn){
+  const same = __lastRenderedTab === state.ui.tab;
+  const y = window.scrollY;
+  const app = document.getElementById('app');
+  if(same && app) app.style.minHeight = app.offsetHeight + 'px';     // the page must not get shorter while it is rebuilt, or the browser clamps the scroll to the top
+  fn();
+  __lastRenderedTab = state.ui.tab;
+  if(same && y > 0){
+    window.scrollTo(0, y);
+    requestAnimationFrame(()=>{ window.scrollTo(0, y); if(app) app.style.minHeight = ''; });
+  } else if(app) app.style.minHeight = '';
+}
+function render(){ keepingScroll(renderRaw); }
+function renderRaw(){
   const app = document.getElementById('app');
   const tabs = allowedTabs();
   if(!tabs.some(t=>t.id===state.ui.tab)) state.ui.tab = tabs[0].id;
@@ -1047,9 +1062,10 @@ function paintThemeBtn(b){
   b.innerHTML = t==='light' ? '☀ <span>สว่าง</span>' : t==='dark' ? '☾ <span>มืด</span>' : '◐ <span>อัตโนมัติ</span>';
   b.title = 'โหมดสี: '+(t==='light'?'สว่าง':t==='dark'?'มืด':'อัตโนมัติตามเครื่อง')+' (แตะเพื่อเปลี่ยน)';
 }
-function renderContent(){
+function renderContent(){ keepingScroll(renderContentRaw); }
+function renderContentRaw(){
   const c = document.getElementById('content');
-  if(!allowedTabs().some(t=>t.id===state.ui.tab)){ render(); return; }
+  if(!allowedTabs().some(t=>t.id===state.ui.tab)){ renderRaw(); return; }
   if(state.ui.tab==='dashboard') c.innerHTML = viewDashboard();
   else if(state.ui.tab==='stock') c.innerHTML = viewStock();
   else if(state.ui.tab==='pos') c.innerHTML = viewPOS();
