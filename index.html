@@ -1262,6 +1262,17 @@ function viewDashboard(){
       <div><div class="dash-brand-name">${esc(state.shop.name)}</div></div>
     </div>` : ''}
 
+    ${(()=>{ const cc = cashOnHand(); return `
+    <div class="cash-card" id="cashCard" style="cursor:pointer; background:#0F1115; color:#fff; border-radius:22px; padding:20px 22px; margin-bottom:16px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 20px;">
+      <div>
+        <div style="font-size:14px; opacity:.75;">เงินสดในมือตอนนี้ (โดยประมาณ)</div>
+        <div class="mono" style="font-size:42px; font-weight:800; line-height:1.1; color:${cc.cash<0?'#FF8A80':'#D6F53C'};">${cc.cash<0?'−':''}฿${money(Math.abs(cc.cash))}</div>
+      </div>
+      <div style="font-size:13px; opacity:.8; line-height:1.7; text-align:right;">
+        ของในสต๊อก ≈ ฿${money(totalStockValue)}<br>
+        <u>แตะดูที่มา / ตั้งเงินตั้งต้น</u>
+      </div>
+    </div>`; })()}
     <div class="dash-grid">
       <div class="stat-card hero ${isLoss?'loss':''} ${heroAnim?'anim':''}">
         <div>
@@ -3440,6 +3451,35 @@ function filterProductCards(root, raw){
   });
   const none = document.getElementById('posNone'); if(none) none.style.display = total ? 'none' : '';
 }
+function cashOnHand(){
+  const start = systemStart(), farEnd = addDays(startOfDay(new Date()),1);
+  const opening = Number(state.shop.openingCash)||0;
+  const sales = state.sales.filter(x=> new Date(x.date) >= start).reduce((a,x)=>a+x.totalAmount,0);
+  const bought = purchasesInRange(start, new Date(2100,0,1)).reduce((a,p)=>a+p.totalCost,0);
+  const overhead = overheadForRange(start, farEnd);
+  return { opening, sales, bought, overhead, cash: opening + sales - bought - overhead };
+}
+function openCashModal(){
+  const c = cashOnHand();
+  openModal('เงินสดในมือ', `
+    <div class="dd-sum" style="flex-direction:column;">
+      <style>.dd-sum div{display:flex; flex-direction:row !important; justify-content:space-between; align-items:center;}</style>
+      <div><span>เงินตั้งต้น (ตอนเริ่มระบบ)</span><b>฿${money(c.opening)}</b></div>
+      <div><span>+ รับเงินจากการขายออก</span><b class="pl-up">฿${money(c.sales)}</b></div>
+      <div><span>− จ่ายซื้อของ</span><b class="pl-down">฿${money(c.bought)}</b></div>
+      <div><span>− ต้นทุนแฝง (ค่าแรง ค่าไฟ ฯลฯ ตามที่ตั้งไว้)</span><b class="pl-down">฿${money(c.overhead)}</b></div>
+      <div style="border-top:2px solid var(--line);"><span><b>เงินสดในมือ (โดยประมาณ)</b></span><b>฿${money(c.cash)}</b></div>
+    </div>
+    <div class="field"><label>เงินสดตั้งต้น ณ วันเริ่มใช้ระบบ (บาท)</label>
+      <input id="cashOpen" type="number" inputmode="decimal" step="0.01" value="${c.opening||''}" placeholder="0">
+      <div class="field-hint">ใส่เงินที่มีอยู่ในมือ/ลิ้นชักตอนเริ่มใช้ระบบ ระบบจะบวกลบจากยอดขาย การซื้อ และต้นทุนแฝงให้เอง ถ้าตัวเลขไม่ตรงกับที่นับจริง ให้ปรับเงินตั้งต้นจนตรง</div></div>`,
+    `<button class="btn ghost" id="mClose">ปิด</button><button class="btn primary" id="cashSave">บันทึกเงินตั้งต้น</button>`);
+  document.getElementById('mClose').onclick = closeModal;
+  document.getElementById('cashSave').onclick = ()=>{
+    const v = parseFloat(document.getElementById('cashOpen').value);
+    state.shop.openingCash = isNaN(v) ? 0 : v; saveState(); closeModal(); renderContent(); toast('บันทึกแล้ว');
+  };
+}
 function openDashDetail(kind){
   const period = state.ui.dashPeriod || 'day';
   const { current } = getDashboardData(period);
@@ -3484,6 +3524,7 @@ function bindContentEvents(){
   const c = document.getElementById('content');
   if(!c) return;
 
+  const cashCard = document.getElementById('cashCard'); if(cashCard) cashCard.onclick = openCashModal;
   c.querySelectorAll('[data-dash-detail]').forEach(el=>{ el.style.cursor='pointer'; el.addEventListener('click', ()=> openDashDetail(el.dataset.dashDetail)); });
   // dashboard period tabs
   c.querySelectorAll('[data-period]').forEach(b=>{
