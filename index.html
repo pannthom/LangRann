@@ -979,7 +979,8 @@ function renderRaw(){
   if(!tabs.some(t=>t.id===state.ui.tab)) state.ui.tab = tabs[0].id;
   const tabMeta = tabs.find(t=>t.id===state.ui.tab) || tabs[0];
   const todayPurchases = state.purchases.filter(p=>isToday(p.date));
-  const todayProfit = todayPurchases.reduce((a,p)=>a+billProfit(p),0);
+  const todaySales = state.sales.filter(p=>isToday(p.date) && new Date(p.date) >= systemStart());
+  const todayProfit = sumSaleProfit(todaySales);
 
   app.innerHTML = `
     <aside class="sidebar">
@@ -1003,7 +1004,7 @@ function renderRaw(){
         <h1>${tabMeta.label}</h1>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           ${isAdmin()
-            ? `<div class="stat">กำไรขั้นต้นวันนี้ <b class="${todayProfit<0?'loss':'profit'}">${plMoney(todayProfit)}</b> · ${todayPurchases.length} รายการรับซื้อ</div>`
+            ? `<div class="stat">กำไรจากขายวันนี้ <b class="${todayProfit<0?'loss':'profit'}">${plMoney(todayProfit)}</b> · ขาย ${todaySales.length} บิล · รับซื้อ ${todayPurchases.length}</div>`
             : `<div class="stat">${esc(profile ? profile.username : '')} · รับซื้อวันนี้ <b>${todayPurchases.length}</b> รายการ</div>`}
           <button class="btn small theme-btn" id="btnTheme" title="เปลี่ยนโหมดสี"></button>
           <button class="btn small" id="btnLogout" title="ออกจากระบบ">ออกจากระบบ</button>
@@ -1098,6 +1099,15 @@ function itemSellRef(i){
 function itemProfit(i){ const sp = itemSellRef(i); return sp > 0 ? Number(((sp - i.buyPrice) * i.qty).toFixed(2)) : 0; }
 function billProfit(p){ return Number(p.items.reduce((a,i)=>a+itemProfit(i),0).toFixed(2)); }
 function unpricedLines(list){ return list.reduce((n,p)=> n + p.items.filter(i=>itemSellRef(i)<=0).length, 0); }
+/* REAL profit = money from sales − cost of what was sold. Cost = buy price saved on the sale line (new bills),
+   otherwise the material's current buy price. */
+function saleItemCost(i){ if(i.buyPrice!=null) return i.buyPrice; const m = getMaterial(i.mid); return m ? (m.buyPrice||0) : 0; }
+function saleProfit(s){ return Number(s.items.reduce((a,i)=> a + (i.amount!=null ? i.amount : i.sellPrice*i.qty) - saleItemCost(i)*i.qty, 0).toFixed(2)); }
+function salesInRangeList(start, end){
+  const ss = systemStart(); if(start < ss) start = ss;
+  return state.sales.filter(x=>{ const d = new Date(x.date); return d>=start && d<end; });
+}
+function sumSaleProfit(list){ return list.reduce((a,s)=>a+saleProfit(s),0); }
 function sumProfit(list){ return list.reduce((a,p)=>a+billProfit(p),0); }
 function sumCost(list){ return list.reduce((a,p)=>a+p.totalCost,0); }
 function sumWeight(list){ return list.reduce((a,p)=>a+p.items.reduce((s,i)=>s+i.qty,0),0); }
@@ -1136,16 +1146,19 @@ function buildBuckets(period){
   }
   return buckets.map(b=>{
     const list = purchasesInRange(b.start, b.end);
-    const profit = sumProfit(list);
+    const sl = salesInRangeList(b.start, b.end);
+    const profit = sumSaleProfit(sl);                 // REAL: from goods actually sold
+    const expected = sumProfit(list);                 // estimate: from goods bought
     const overhead = overheadForRange(b.start, b.end);
-    return { ...b, profit, overhead, net: profit - overhead, cost: sumCost(list), weight: sumWeight(list), count: list.length, list };
+    return { ...b, profit, expected, overhead, net: profit - overhead, cost: sumCost(list), weight: sumWeight(list), count: list.length, list, sales: sl, revenue: sl.reduce((a,x)=>a+x.totalAmount,0) };
   });
 }
-function breakdownByMaterial(list){
+function breakdownByMaterial(list){   // list = sales
   const map = {};
   list.forEach(p=> p.items.forEach(i=>{
     if(!map[i.name]) map[i.name] = { name:i.name, unit:i.unit, qty:0, cost:0, profit:0 };
-    map[i.name].qty += i.qty; map[i.name].cost += i.cost; map[i.name].profit += itemProfit(i);
+    const rev = i.amount!=null ? i.amount : i.sellPrice*i.qty;
+    map[i.name].qty += i.qty; map[i.name].cost += rev; map[i.name].profit += rev - saleItemCost(i)*i.qty;
   }));
   return Object.values(map).sort((a,b)=>b.profit-a.profit);
 }
@@ -1163,15 +1176,15 @@ function getDashboardData(period){
   const buckets = buildBuckets(period);
   const current = buckets[buckets.length-1];
   const maxAbs = Math.max(1, ...buckets.map(b=>Math.abs(b.net)));
-  const breakdown = breakdownByMaterial(current.list);
+  const breakdown = breakdownByMaterial(current.sales);
   const todayPurchases = purchasesInRange(startOfDay(new Date()), addDays(startOfDay(new Date()),1));
   const totalStockValue = state.materials.reduce((a,m)=>a+m.buyPrice*m.stock,0);
   const highStock = state.materials.filter(m=>m.stock>=state.shop.highStockAlert).sort((a,b)=>b.stock-a.stock);
   const overhead = overheadForRange(current.start, current.end);
   const netProfit = current.profit - overhead;
   const prev = buckets.length > 1 ? buckets[buckets.length-2] : null;
-  const salesList = state.sales.filter(x=>{ const d=new Date(x.date); return d>=current.start && d>=systemStart() && d<current.end; });
-  const salesTotal = salesList.reduce((a,x)=>a+x.totalAmount,0);
+  const salesList = current.sales;
+  const salesTotal = current.revenue;
   return { buckets, current, prev, maxAbs, breakdown, todayPurchases, totalStockValue, highStock, overhead, netProfit, salesList, salesTotal };
 }
 
@@ -1261,7 +1274,8 @@ function viewDashboard(){
           ${spark}
         </div>
         <div class="hero-formula">
-          <div class="row"><span>กำไรขั้นต้น (ส่วนต่างราคาขาย−ซื้อ)</span><b>฿${money(current.profit)}</b></div>
+          <div class="row"><span>กำไรขั้นต้น (ยอดขายจริง − ต้นทุนของที่ขาย)</span><b>฿${money(current.profit)}</b></div>
+          <div class="row" style="opacity:.75; font-size:12px;"><span>เทียบ: กำไรที่คาดไว้จากของที่รับซื้อ (ยังไม่ขายก็นับ)</span><b>฿${money(current.expected)}</b></div>
           <div class="row"><span>หัก ต้นทุนแฝง</span><b>−฿${money(overhead)}</b></div>
           <div class="row" style="border-top:1px solid rgba(0,0,0,.15); margin-top:4px; padding-top:4px;"><span>${isLoss?'ขาดทุนสุทธิ':'กำไรสุทธิ'}</span><b>${isLoss?'−':''}฿${money(Math.abs(netProfit))}</b></div>
         </div>
@@ -1270,7 +1284,7 @@ function viewDashboard(){
       <div class="stat-card">
         <div class="sc-top"><div class="sc-label">กำไรขั้นต้น</div><div class="sc-icon lime">${ic('chart')}</div></div>
         <div class="sc-value ${plClass(current.profit)}">฿${money(current.profit)}</div>
-        <div class="sc-sub">จากรับซื้อ ${current.count} รายการ</div>
+        <div class="sc-sub">จากขายจริง ${salesList.length} บิล · ยอดขาย ฿${money(salesTotal)}</div>
       </div>
       <div class="stat-card">
         <div class="sc-top"><div class="sc-label">ต้นทุนแฝง</div><div class="sc-icon red">${ic('cash')}</div></div>
@@ -1307,7 +1321,7 @@ function viewDashboard(){
             <button class="btn small" id="btnExportDashboardImg">${ic('download')} รูปภาพ</button>
           </div>
         </div>
-        <div class="chart-sub">แท่งเหนือเส้น = กำไร · แท่งสีแดงใต้เส้น = ขาดทุน (หักต้นทุนแฝงแล้ว)${unpricedLines(current.list)?` · <span style="color:#f97316; font-weight:600;">⚠ ${unpricedLines(current.list)} รายการยังไม่ได้ตั้งราคาขาย (ยังไม่นับกำไร)</span>`:''}</div>
+        <div class="chart-sub">แท่งเหนือเส้น = กำไร · แท่งสีแดงใต้เส้น = ขาดทุน (หักต้นทุนแฝงแล้ว) · คิดจากของที่ขายออกจริง</div>
         ${chartHTML(buckets, maxAbs)}
       </div>
 
@@ -1329,7 +1343,7 @@ function viewDashboard(){
       <div class="panel-head"><h2>สรุปตามประเภทของเก่า — ${periodLabel(period)}</h2></div>
       ${breakdown.length ? `
       <div class="table-scroll"><table>
-        <thead><tr><th>ประเภท</th><th class="num">น้ำหนัก/จำนวน</th><th class="num">จ่ายให้ผู้ขาย</th><th class="num">กำไร</th></tr></thead>
+        <thead><tr><th>ประเภท</th><th class="num">ขายไป</th><th class="num">ขายได้</th><th class="num">กำไร</th></tr></thead>
         <tbody>
           ${breakdown.map(b=>`
             <tr>
@@ -1407,16 +1421,16 @@ function dashboardReportHTML(period){
       <div class="dr-hero ${netProfit<0?'loss':'profit'}">
         <div class="dr-hero-top"><span>${netProfit<0?'ขาดทุนสุทธิ':'กำไรสุทธิ'} · ${periodLabel(period)}</span><span class="dr-badge">${netProfit<0?'▼ ขาดทุน':'▲ กำไร'}</span></div>
         <div class="dr-hero-val">${netProfit<0?'−':'+'}฿${money(Math.abs(netProfit))}</div>
-        <div class="dr-hero-formula">กำไรขั้นต้น ฿${money(current.profit)} &nbsp;−&nbsp; ต้นทุนแฝง ฿${money(overhead)}</div>
+        <div class="dr-hero-formula">กำไรจากขายจริง ฿${money(current.profit)} &nbsp;−&nbsp; ต้นทุนแฝง ฿${money(overhead)}</div>
       </div>
 
       <div class="dr-cards">
-        <div class="dr-card"><div class="dr-card-lbl">กำไรขั้นต้น</div><div class="dr-card-val ${current.profit<0?'loss':'profit'}">${current.profit<0?'−':'+'}฿${money(Math.abs(current.profit))}</div></div>
+        <div class="dr-card"><div class="dr-card-lbl">กำไรขั้นต้น (จากขายจริง)</div><div class="dr-card-val ${current.profit<0?'loss':'profit'}">${current.profit<0?'−':'+'}฿${money(Math.abs(current.profit))}</div></div>
         <div class="dr-card"><div class="dr-card-lbl">ต้นทุนแฝง</div><div class="dr-card-val loss">−฿${money(overhead)}</div></div>
         <div class="dr-card"><div class="dr-card-lbl">จ่ายซื้อของ</div><div class="dr-card-val">฿${money(current.cost)}</div></div>
         <div class="dr-card"><div class="dr-card-lbl">ยอดขายออก</div><div class="dr-card-val">฿${money(salesTotal)}</div></div>
       </div>
-      <div class="dr-mini">รับซื้อ ${current.count} รายการ · น้ำหนัก/จำนวนรวม ${formatQty(current.weight)} · ขายออก ${salesInRange.length} รายการ</div>
+      <div class="dr-mini">กำไรที่คาดไว้จากของที่รับซื้อ ฿${money(current.expected)} · รับซื้อ ${current.count} รายการ · น้ำหนัก/จำนวนรวม ${formatQty(current.weight)} · ขายออก ${salesInRange.length} รายการ</div>
 
       <div class="dr-section-title">กำไร/ขาดทุนสุทธิย้อนหลัง</div>
       <div class="dr-chart">
@@ -1433,7 +1447,7 @@ function dashboardReportHTML(period){
       <div class="dr-section-title">สรุปตามประเภทของเก่า — ${periodLabel(period)}</div>
       ${breakdown.length ? `
       <table class="dr-table">
-        <thead><tr><th style="text-align:left;">ประเภท</th><th style="text-align:right;">น้ำหนัก/จำนวน</th><th style="text-align:right;">จ่ายให้ผู้ขาย</th><th style="text-align:right;">กำไร</th></tr></thead>
+        <thead><tr><th style="text-align:left;">ประเภท</th><th style="text-align:right;">ขายไป</th><th style="text-align:right;">ขายได้</th><th style="text-align:right;">กำไร</th></tr></thead>
         <tbody>
           ${breakdown.slice(0,10).map(b=>`
             <tr>
@@ -2287,7 +2301,7 @@ async function sellCheckout(buyerNameArg, buyerPhoneArg){
     const m = getMaterial(c.materialId);
     const pr = cartPrice(c, m, 'sell');
     const amount = Number((pr*c.qty).toFixed(2));
-    return { mid:m.id, name:m.name, sku:m.sku, unit:m.unit, qty:c.qty, sellPrice:pr, amount };
+    return { mid:m.id, name:m.name, sku:m.sku, unit:m.unit, qty:c.qty, sellPrice:pr, buyPrice:m.buyPrice, amount };
   });
   const totalAmount = Number(items.reduce((a,i)=>a+i.amount,0).toFixed(2));
   const wholesale = isWholesale() && state.sellCart.some(c=>c.price!=null);
