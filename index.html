@@ -3308,8 +3308,12 @@ function sampleReceiptForPreview(){
 }
 
 /* ================= MODAL ================= */
+let __modalScrollY = null;   // where the page was scrolled when the first dialog opened (the browser may move the page behind a dialog when the keyboard appears)
 function openModal(title, bodyHTML, footHTML, variant){
-  closeModal();
+  const wasOpen = !!document.getElementById('modalOverlay');
+  const keepY = wasOpen ? __modalScrollY : window.scrollY;
+  closeModal(true);
+  __modalScrollY = keepY;
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay' + (variant==='sheet' ? ' sheet-overlay' : '');
   overlay.id = 'modalOverlay';
@@ -3354,10 +3358,16 @@ function openModal(title, bodyHTML, footHTML, variant){
   }
 }
 function escHandler(e){ if(e.key==='Escape') closeModal(); }
-function closeModal(){
+function closeModal(replacing){
   const o = document.getElementById('modalOverlay');
   if(o) o.remove();
   document.removeEventListener('keydown', escHandler);
+  if(replacing === true) return;           // another dialog is about to open: keep the remembered position
+  if(__modalScrollY != null){
+    const y = __modalScrollY; __modalScrollY = null;
+    const back = ()=>{ if(Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y); };
+    back(); requestAnimationFrame(back); setTimeout(back, 150); setTimeout(back, 400);   // again after the keyboard has finished hiding
+  }
 }
 
 /* ================= EVENT BINDING ================= */
