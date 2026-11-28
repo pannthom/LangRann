@@ -1074,8 +1074,9 @@ function sumProfit(list){ return list.reduce((a,p)=>a+p.totalProfit,0); }
 function sumCost(list){ return list.reduce((a,p)=>a+p.totalCost,0); }
 function sumWeight(list){ return list.reduce((a,p)=>a+p.items.reduce((s,i)=>s+i.qty,0),0); }
 
+function dashRefDate(){ const r = state.ui.dashRef; if(r && /^\d{4}-\d{2}-\d{2}$/.test(r)){ const d = new Date(r+'T12:00:00'); if(!isNaN(d) && d <= new Date()) return d; } return null; }
 function buildBuckets(period){
-  const today = new Date();
+  const today = dashRefDate() || new Date();
   const buckets = [];
   if(period==='day'){
     for(let i=13;i>=0;i--){
@@ -1121,6 +1122,14 @@ function breakdownByMaterial(list){
   return Object.values(map).sort((a,b)=>b.profit-a.profit);
 }
 const PERIOD_LABEL = { day:'วันนี้', week:'สัปดาห์นี้', month:'เดือนนี้', year:'ปีนี้' };
+function periodLabel(period){
+  const r = dashRefDate(); if(!r) return PERIOD_LABEL[period];
+  if(period==='day') return 'วันที่ '+r.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'});
+  if(period==='week'){ const a = startOfWeek(r), b = addDays(a,6); return 'สัปดาห์ '+a.toLocaleDateString('th-TH',{day:'numeric',month:'short'})+' – '+b.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'}); }
+  if(period==='month') return 'เดือน '+r.toLocaleDateString('th-TH',{month:'long',year:'numeric'});
+  return 'ปี '+r.toLocaleDateString('th-TH',{year:'numeric'});
+}
+function prevPeriodLabel(period){ return dashRefDate() ? 'ช่วงก่อนหน้า' : PREV_LABEL[period]; }
 
 function getDashboardData(period){
   const buckets = buildBuckets(period);
@@ -1200,7 +1209,7 @@ function viewDashboard(){
   if(prevNet !== null && prevNet !== 0){
     const pct = (netProfit - prevNet) / Math.abs(prevNet) * 100;
     const up = pct >= 0;
-    delta = `<span class="chip ${up?'up':'down'}">${up?'▲':'▼'} ${Math.abs(pct).toFixed(1)}% เทียบ${PREV_LABEL[period]}</span>`;
+    delta = `<span class="chip ${up?'up':'down'}">${up?'▲':'▼'} ${Math.abs(pct).toFixed(1)}% เทียบ${prevPeriodLabel(period)}</span>`;
   }
   const mixTotal = breakdown.reduce((a,x)=>a+Math.abs(x.profit),0) || 1;
   const mix = breakdown.slice().sort((a,b)=>Math.abs(b.profit)-Math.abs(a.profit)).slice(0,6);
@@ -1216,7 +1225,7 @@ function viewDashboard(){
       <div class="stat-card hero ${isLoss?'loss':''} ${heroAnim?'anim':''}">
         <div>
           <div class="sc-top">
-            <div class="sc-label">${isLoss?'ขาดทุนสุทธิ':'กำไรสุทธิ'}${PERIOD_LABEL[period]}</div>
+            <div class="sc-label">${isLoss?'ขาดทุนสุทธิ':'กำไรสุทธิ'}${periodLabel(period)}</div>
             <span class="hero-badge"><span class="hb-arrow">${isLoss?'▼':'▲'}</span> ${isLoss?'ขาดทุน':'กำไร'}</span>
           </div>
           <div class="sc-value" data-countup="${Math.abs(netProfit)}" data-sign="${isLoss?'−':''}">${isLoss?'−':''}฿${money(Math.abs(netProfit))}</div>
@@ -1263,6 +1272,9 @@ function viewDashboard(){
               <button class="period-tab ${period==='month'?'active':''}" data-period="month">เดือน</button>
               <button class="period-tab ${period==='year'?'active':''}" data-period="year">ปี</button>
             </div>
+            <label class="dash-ref" style="display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted);">ดูย้อนหลัง
+              <input type="date" id="dashRef" max="${new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}" value="${esc(state.ui.dashRef||'')}" style="padding:5px 8px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); font-size:13px;"></label>
+            ${state.ui.dashRef ? `<button class="btn small" id="btnDashToday">กลับปัจจุบัน</button>` : ''}
             <button class="btn primary small" id="btnExportDashboardPDF">${ic('download')} PDF</button>
           </div>
         </div>
@@ -1272,7 +1284,7 @@ function viewDashboard(){
 
       <div class="mix-card">
         <h2>กำไรตามประเภทของเก่า</h2>
-        <div class="sc-sub" style="margin-top:0;">${PERIOD_LABEL[period]} · เรียงตามกำไรมากสุด</div>
+        <div class="sc-sub" style="margin-top:0;">${periodLabel(period)} · เรียงตามกำไรมากสุด</div>
         ${mix.length ? mix.map((m,i)=>{
           const pct = Math.abs(m.profit)/mixTotal*100;
           const color = m.profit<0 ? 'var(--loss)' : MIX_COLORS[i % MIX_COLORS.length];
@@ -1285,7 +1297,7 @@ function viewDashboard(){
     </div>
 
     <div class="panel" style="margin-bottom:18px;">
-      <div class="panel-head"><h2>สรุปตามประเภทของเก่า — ${PERIOD_LABEL[period]}</h2></div>
+      <div class="panel-head"><h2>สรุปตามประเภทของเก่า — ${periodLabel(period)}</h2></div>
       ${breakdown.length ? `
       <div class="table-scroll"><table>
         <thead><tr><th>ประเภท</th><th class="num">น้ำหนัก/จำนวน</th><th class="num">จ่ายให้ผู้ขาย</th><th class="num">กำไร</th></tr></thead>
@@ -1358,13 +1370,13 @@ function dashboardReportHTML(period){
           ${state.shop.address ? `<div class="dr-meta">${esc(state.shop.address)}</div>` : ''}
           ${state.shop.phone ? `<div class="dr-meta">โทร ${esc(state.shop.phone)}</div>` : ''}
         </div>
-        <div class="dr-pill">${PERIOD_LABEL[period]}</div>
+        <div class="dr-pill">${periodLabel(period)}</div>
       </div>
       <div class="dr-title">รายงานสรุปผลประกอบการ</div>
       <div class="dr-meta" style="margin-bottom:16px;">ออกรายงานเมื่อ ${fmtDate(now.toISOString())}</div>
 
       <div class="dr-hero ${netProfit<0?'loss':'profit'}">
-        <div class="dr-hero-top"><span>${netProfit<0?'ขาดทุนสุทธิ':'กำไรสุทธิ'} · ${PERIOD_LABEL[period]}</span><span class="dr-badge">${netProfit<0?'▼ ขาดทุน':'▲ กำไร'}</span></div>
+        <div class="dr-hero-top"><span>${netProfit<0?'ขาดทุนสุทธิ':'กำไรสุทธิ'} · ${periodLabel(period)}</span><span class="dr-badge">${netProfit<0?'▼ ขาดทุน':'▲ กำไร'}</span></div>
         <div class="dr-hero-val">${netProfit<0?'−':'+'}฿${money(Math.abs(netProfit))}</div>
         <div class="dr-hero-formula">กำไรขั้นต้น ฿${money(current.profit)} &nbsp;−&nbsp; ต้นทุนแฝง ฿${money(overhead)}</div>
       </div>
@@ -1389,7 +1401,7 @@ function dashboardReportHTML(period){
         <div class="dr-chart-lbls">${buckets.map(b=>`<div class="dr-bar-label ${b.current?'cur':''}">${b.label}</div>`).join('')}</div>
       </div>
 
-      <div class="dr-section-title">สรุปตามประเภทของเก่า — ${PERIOD_LABEL[period]}</div>
+      <div class="dr-section-title">สรุปตามประเภทของเก่า — ${periodLabel(period)}</div>
       ${breakdown.length ? `
       <table class="dr-table">
         <thead><tr><th style="text-align:left;">ประเภท</th><th style="text-align:right;">น้ำหนัก/จำนวน</th><th style="text-align:right;">จ่ายให้ผู้ขาย</th><th style="text-align:right;">กำไร</th></tr></thead>
@@ -1460,7 +1472,7 @@ async function exportDashboardPDF(period){
     let w = pageW, h = pageW * canvas.height / canvas.width;
     if(h > pageH){ h = pageH; w = pageH * canvas.width / canvas.height; }
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', (pageW - w)/2, 0, w, h, undefined, 'FAST');
-    const stamp = new Date().toISOString().slice(0,10);
+    const stamp = (dashRefDate() ? state.ui.dashRef : new Date().toISOString().slice(0,10));
     pdf.save(`รายงานกำไร-${period}-${stamp}.pdf`);
     toast('ดาวน์โหลดรายงาน PDF แล้ว');
   }catch(e){
@@ -1872,6 +1884,7 @@ function viewBuySell(mode){
           <input id="${isSell?'buyerPhone':'sellerPhone'}" type="tel" inputmode="tel" autocomplete="off" placeholder="${L.partyPlaceholder2}">
           ${isSell?'':`<input id="sellerIdCard" inputmode="numeric" maxlength="17" autocomplete="off" placeholder="เลขบัตรประชาชน 13 หลัก" style="flex:1 1 100%;">`}
           ${isSell?'':`<input id="sellerAddress" autocomplete="off" placeholder="ที่อยู่ผู้ขาย" style="flex:1 1 100%;">`}
+          ${billDateFieldHTML('billDate')}
         </div>
         <div class="cart-items">${cartItemsHTML(mode)}</div>
         <div class="cart-foot">
@@ -2099,6 +2112,7 @@ function cartSheetBodyHTML(mode){
       <input id="sheetPartyPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="${L.partyPlaceholder2}" value="${esc(phoneEl?phoneEl.value:'')}">
       ${isSell?'':`<input id="sheetPartyId" inputmode="numeric" maxlength="17" autocomplete="off" placeholder="เลขบัตรประชาชน 13 หลัก" style="flex:1 1 100%;" value="${esc(idEl?idEl.value:'')}">`}
       ${isSell?'':`<input id="sheetPartyAddress" autocomplete="off" placeholder="ที่อยู่ผู้ขาย" style="flex:1 1 100%;" value="${esc(addrEl?addrEl.value:'')}">`}
+      ${billDateFieldHTML('sheetBillDate')}
     </div>
     ${cartArray(mode).length ? `<div style="display:flex; justify-content:flex-end; margin-bottom:8px;"><button class="btn ghost small" id="sheetClear">ล้างรายการ</button></div>` : ''}
     <div class="cart-items" style="padding:0;">${cartItemsHTML(mode)}</div>
@@ -2116,6 +2130,7 @@ function cartSheetFootHTML(mode){
 }
 function bindCartSheetOverlay(mode, overlay){
   bindCartEvents(overlay);
+  bindBillDate(overlay);
   attachCustomerAutofill(overlay, '#sheetPartyName', '#sheetPartyPhone', '#sheetPartyId', '#sheetPartyAddress');
   const clearBtn = overlay.querySelector('#sheetClear');
   if(clearBtn) clearBtn.onclick = ()=> clearCartAction(mode);
@@ -2187,12 +2202,14 @@ async function checkout(sellerNameArg, sellerPhoneArg, sellerIdArg, sellerAddrAr
   const sig = JSON.stringify(items.map(i=>[i.mid,i.qty]));
   if(!txIds.buy || txIds.buy.sig!==sig) txIds.buy = { id:uid('pu'), date:new Date().toISOString(), sig };
   const sellerAddress = (sellerAddrArg != null ? sellerAddrArg : (document.getElementById('sellerAddress') ? document.getElementById('sellerAddress').value : '')).trim();
-  const doc = { id:txIds.buy.id, date:txIds.buy.date, sellerName, sellerPhone, sellerIdCard, sellerAddress, items, totalCost, totalProfit };
+  const bd = resolveBillDate(txIds.buy.date); if(!bd) return;
+  const doc = { id:txIds.buy.id, date:bd.date, sellerName, sellerPhone, sellerIdCard, sellerAddress, items, totalCost, totalProfit };
+  if(bd.backdated){ doc.backdated = true; doc.enteredAt = bd.enteredAt; }
   txBusy = true;
   const { error } = await sb.rpc('record_purchase', { doc });
   txBusy = false;
   if(error && error.code !== '23505'){ toast('บันทึกไม่สำเร็จ: '+friendlyErr(error),'err'); return; }
-  txIds.buy = null;
+  txIds.buy = null; billDateStr = '';
   state.cart = [];
   saveState();
   await pullAll(true);
@@ -2222,7 +2239,9 @@ async function sellCheckout(buyerNameArg, buyerPhoneArg){
   const wholesale = isWholesale() && state.sellCart.some(c=>c.price!=null);
   const sig = JSON.stringify(items.map(i=>[i.mid,i.qty,i.sellPrice]));
   if(!txIds.sell || txIds.sell.sig!==sig) txIds.sell = { id:uid('sl'), date:new Date().toISOString(), sig };
-  const doc = { id:txIds.sell.id, date:txIds.sell.date, buyerName, buyerPhone, items, totalAmount };
+  const bd = resolveBillDate(txIds.sell.date); if(!bd) return;
+  const doc = { id:txIds.sell.id, date:bd.date, buyerName, buyerPhone, items, totalAmount };
+  if(bd.backdated){ doc.backdated = true; doc.enteredAt = bd.enteredAt; }
   if(wholesale) doc.wholesale = true;
   txBusy = true;
   const { error } = await sb.rpc('record_sale', { doc });
@@ -2232,7 +2251,7 @@ async function sellCheckout(buyerNameArg, buyerPhoneArg){
     if(/insufficient stock/i.test(error.message||'')){ await pullAll(true); renderContent(); }
     return;
   }
-  txIds.sell = null;
+  txIds.sell = null; billDateStr = '';
   state.sellCart = [];
   saveState();
   await pullAll(true);
@@ -2561,7 +2580,7 @@ function viewPurchaseHistory(){
           ${list.map(p=>`
             <tr class="receipt-list-row" data-view-receipt="${p.id}">
               <td class="ck" onclick="event.stopPropagation()"><input type="checkbox" data-select-receipt="${p.id}" ${selectedReceiptIds.has(p.id)?'checked':''}></td>
-              <td class="mono">#${String(p.no).padStart(4,'0')}</td>
+              <td class="mono">#${String(p.no).padStart(4,'0')}${billTagsHTML(p)}</td>
               <td>${fmtDate(p.date)}</td>
               <td>${p.sellerName ? esc(p.sellerName) : '<span style="color:var(--muted);">—</span>'}</td>
               <td class="num">${p.items.length}</td>
@@ -2589,7 +2608,7 @@ function viewSaleHistory(){
         <tbody>
           ${list.map(s=>`
             <tr class="receipt-list-row" data-view-sale="${s.id}">
-              <td class="mono">#S${String(s.no).padStart(4,'0')}${s.wholesale?' <span class="ws-tag">ขายส่ง</span>':''}</td>
+              <td class="mono">#S${String(s.no).padStart(4,'0')}${s.wholesale?' <span class="ws-tag">ขายส่ง</span>':''}${billTagsHTML(s)}</td>
               <td>${fmtDate(s.date)}</td>
               <td>${s.buyerName ? esc(s.buyerName) : '<span style="color:var(--muted);">—</span>'}</td>
               <td class="num">${s.items.length}</td>
@@ -2641,19 +2660,93 @@ function receiptHTML(purchase){
   `;
 }
 
+/* ===== bill date (back-dated entry) ===== */
+let billDateStr = '';   // '' = now; otherwise 'YYYY-MM-DDTHH:mm' (local) chosen in the cart
+function nowLocalInput(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
+function billDateFieldHTML(id){
+  return `<label style="flex:1 1 100%; display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted);">วันที่บิล <span style="opacity:.8;">(เว้นว่าง = ตอนนี้ · เลือกวันเก่าเพื่อลงบิลย้อนหลัง)</span>
+    <input id="${id}" class="bill-date-input" type="datetime-local" max="${nowLocalInput()}" value="${esc(billDateStr)}" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); color:var(--ink); font-size:14px;"></label>`;
+}
+function bindBillDate(root){
+  root.querySelectorAll('.bill-date-input').forEach(el=> el.addEventListener('change', ()=>{
+    billDateStr = el.value || '';
+    document.querySelectorAll('.bill-date-input').forEach(o=>{ o.value = billDateStr; });
+  }));
+}
+function resolveBillDate(txDateIso){
+  if(!billDateStr) return { date:txDateIso };
+  const d = new Date(billDateStr);
+  if(isNaN(d)) return { date:txDateIso };
+  if(d.getTime() > Date.now() + 60000){ toast('วันที่บิลต้องไม่เกินเวลาปัจจุบัน','err'); return null; }
+  const now = new Date();
+  return { date:d.toISOString(), backdated: (now - d) > 10*60000, enteredAt: now.toISOString() };
+}
+
 function openReceiptModal(purchaseId, opts){
   const canDelete = !!(opts && opts.fromHistory) && isAdmin();
   const purchase = state.purchases.find(p=>p.id===purchaseId); if(!purchase) return;
-  openModal(`ใบรับซื้อ #${String(purchase.no).padStart(4,'0')}`, `<div class="receipt-view-wrap">${receiptHTML(purchase)}</div>`, `
-    ${canDelete ? `<button class="btn danger" id="mDelBill" style="margin-right:auto;">ลบบิลนี้</button>` : ''}
+  openModal(`ใบรับซื้อ #${String(purchase.no).padStart(4,'0')}`, `<div class="receipt-view-wrap">${receiptHTML(purchase)}</div>${billMetaHTML(purchase)}`, `
+    ${canDelete ? `<button class="btn danger" id="mDelBill">ลบ</button><button class="btn" id="mEditBill" style="margin-right:auto;">แก้ข้อมูลบิล</button>` : ''}
     <button class="btn ghost" id="mClose">ปิด</button>
     <button class="btn gold" id="mShare">${ic('receipt')} ปริ้น (PDF)</button>
     <button class="btn gold" id="mPdf">${ic('download')} ดาวน์โหลด PDF</button>
   `, 'wide');
   document.getElementById('mClose').onclick = closeModal;
   const dp = document.getElementById('mDelBill'); if(dp) dp.onclick = ()=> confirmDeleteBill('purchase', purchase.id);
+  const ep = document.getElementById('mEditBill'); if(ep) ep.onclick = ()=> openBillEditModal('purchase', purchase.id);
   document.getElementById('mPdf').onclick = ()=> exportReceiptPDF(purchase);
   document.getElementById('mShare').onclick = ()=>{ window.__shareNext = true; exportReceiptPDF(purchase); };
+}
+
+/* "แก้ไขแล้ว / ลงย้อนหลัง" notes shown under a bill (not on the printed receipt) */
+function billMetaHTML(doc){
+  const edits = doc.edits || [];
+  if(!edits.length && !doc.backdated) return '';
+  return `<div style="margin:12px 4px 0; padding:10px 12px; border-radius:14px; background:var(--paper); border:1px solid var(--line); font-size:12.5px; line-height:1.6;">
+    ${doc.backdated ? `<div><span class="ws-tag" style="background:#6366f1; color:#fff;">ลงย้อนหลัง</span> <span style="color:var(--muted);">บันทึกเข้าระบบเมื่อ ${doc.enteredAt?fmtDate(doc.enteredAt):'—'}</span></div>` : ''}
+    ${edits.length ? `<div style="font-weight:600; margin-top:${doc.backdated?'8':'0'}px;"><span class="ws-tag" style="background:#f97316; color:#fff;">แก้ไขแล้ว ${edits.length} ครั้ง</span></div>
+      ${[...edits].reverse().map(h=>`<div style="padding:6px 0; border-top:1px solid var(--line); margin-top:6px;"><div style="color:var(--muted);">${fmtDate(h.date)}${h.by?' · โดย '+esc(h.by):''}</div>${h.changes.map(x=>`<div>${esc(x.label)}: <span style="color:var(--muted);">${x.from?esc(x.from):'(ว่าง)'}</span> → <b>${x.to?esc(x.to):'(ว่าง)'}</b></div>`).join('')}</div>`).join('')}` : ''}
+  </div>`;
+}
+function billTagsHTML(d){
+  return (d.backdated ? ' <span class="ws-tag" style="background:#6366f1; color:#fff;">ย้อนหลัง</span>' : '') + ((d.edits&&d.edits.length) ? ' <span class="ws-tag" style="background:#f97316; color:#fff;">แก้ไข</span>' : '');
+}
+function toLocalInput(iso){ const d = new Date(iso); return isNaN(d) ? '' : new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
+/* edit party info / date of an existing bill (admin). Every change is logged on the bill itself. Items are not editable: delete and re-enter instead. */
+function openBillEditModal(kind, id){
+  const buy = kind==='purchase';
+  const doc = (buy ? state.purchases : state.sales).find(x=>x.id===id); if(!doc) return;
+  const fields = buy
+    ? [ ['sellerName','ชื่อผู้ขาย','text'], ['sellerPhone','เบอร์โทร','tel'], ['sellerIdCard','เลขบัตร ปชช.','numeric'], ['sellerAddress','ที่อยู่ผู้ขาย','text'] ]
+    : [ ['buyerName','ชื่อผู้ซื้อ','text'], ['buyerPhone','เบอร์โทร','tel'] ];
+  const fld = 'width:100%; box-sizing:border-box; padding:11px 14px; border:1px solid var(--line); border-radius:14px; background:var(--paper); color:var(--ink);';
+  openModal('แก้ข้อมูลบิล '+(buy?'#':'#S')+String(doc.no).padStart(4,'0'), `
+    ${fields.map(([k,label,mode])=>`<div class="field"><label>${label}</label><input data-bf="${k}" ${mode==='tel'?'type="tel" inputmode="tel"':mode==='numeric'?'inputmode="numeric"':''} style="${fld}" value="${esc(doc[k]||'')}"></div>`).join('')}
+    <div class="field"><label>วันที่/เวลาบิล</label><input id="bfDate" type="datetime-local" max="${nowLocalInput()}" style="${fld}" value="${toLocalInput(doc.date)}"></div>
+    <div class="field-hint">รายการสินค้าและยอดเงินแก้ไม่ได้ (ถ้าผิด ให้ลบบิลแล้วลงใหม่) ทุกการแก้ไขจะถูกจดไว้ในบิลว่าแก้อะไรจากอะไรเป็นอะไร</div>`,
+    `<button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mSave">บันทึก</button>`);
+  document.getElementById('mCancel').onclick = ()=> buy ? openReceiptModal(id,{fromHistory:true}) : openSaleReceiptModal(id,{fromHistory:true});
+  document.getElementById('mSave').onclick = async ()=>{
+    const changes = []; const nd = { ...doc };
+    fields.forEach(([k,label])=>{
+      const v = document.querySelector('[data-bf="'+k+'"]').value.trim();
+      if(v !== String(doc[k]||'')){ changes.push({ label, from:String(doc[k]||''), to:v }); nd[k] = v; }
+    });
+    const dv = document.getElementById('bfDate').value;
+    if(dv && dv !== toLocalInput(doc.date)){
+      const d = new Date(dv);
+      if(d.getTime() > Date.now()+60000){ toast('วันที่บิลต้องไม่เกินเวลาปัจจุบัน','err'); return; }
+      changes.push({ label:'วันที่/เวลา', from:fmtDate(doc.date), to:fmtDate(d.toISOString()) }); nd.date = d.toISOString();
+    }
+    if(!changes.length){ toast('ไม่มีอะไรเปลี่ยน'); return; }
+    nd.edits = [ ...(doc.edits||[]), { date:new Date().toISOString(), by:(profile ? profile.username : ''), changes } ];
+    const go = document.getElementById('mSave'); go.disabled = true;
+    const { error } = await sb.from(buy ? 'purchases' : 'sales').update({ data:nd, date:nd.date }).eq('id', id);
+    if(error){ go.disabled = false; toast('บันทึกไม่สำเร็จ: '+friendlyErr(error),'err'); return; }
+    await pullAll(true); renderContent();
+    toast('แก้ไขบิลแล้ว');
+    buy ? openReceiptModal(id,{fromHistory:true}) : openSaleReceiptModal(id,{fromHistory:true});
+  };
 }
 
 /* delete a bill (admin): the server reverses the stock and keeps a copy in bill_audit; the next bill number continues from the last remaining bill */
@@ -2775,14 +2868,15 @@ async function exportSaleReceiptPDF(sale){
 function openSaleReceiptModal(saleId, opts){
   const canDelete = !!(opts && opts.fromHistory) && isAdmin();
   const sale = state.sales.find(s=>s.id===saleId); if(!sale) return;
-  openModal(`ใบขาย #S${String(sale.no).padStart(4,'0')}`, `<div class="receipt-view-wrap">${saleReceiptHTML(sale)}</div>`, `
-    ${canDelete ? `<button class="btn danger" id="mDelBill" style="margin-right:auto;">ลบบิลนี้</button>` : ''}
+  openModal(`ใบขาย #S${String(sale.no).padStart(4,'0')}`, `<div class="receipt-view-wrap">${saleReceiptHTML(sale)}</div>${billMetaHTML(sale)}`, `
+    ${canDelete ? `<button class="btn danger" id="mDelBill">ลบ</button><button class="btn" id="mEditBill" style="margin-right:auto;">แก้ข้อมูลบิล</button>` : ''}
     <button class="btn ghost" id="mClose">ปิด</button>
     <button class="btn gold" id="mShare">${ic('receipt')} ปริ้น (PDF)</button>
     <button class="btn gold" id="mPdf">${ic('download')} ดาวน์โหลด PDF</button>
   `, 'wide');
   document.getElementById('mClose').onclick = closeModal;
   const ds = document.getElementById('mDelBill'); if(ds) ds.onclick = ()=> confirmDeleteBill('sale', sale.id);
+  const es = document.getElementById('mEditBill'); if(es) es.onclick = ()=> openBillEditModal('sale', sale.id);
   document.getElementById('mPdf').onclick = ()=> exportSaleReceiptPDF(sale);
   document.getElementById('mShare').onclick = ()=>{ window.__shareNext = true; exportSaleReceiptPDF(sale); };
 }
@@ -3160,7 +3254,7 @@ function openResetModal(){
     }
     if(!data || !data.ok) return fail('ล้างระบบไม่สำเร็จ (รหัสไม่ผ่าน)');
     closeModal();
-    state.cart = []; state.sellCart = []; txIds.buy = null; txIds.sell = null; saveState();
+    state.cart = []; state.sellCart = []; txIds.buy = null; txIds.sell = null; billDateStr = ''; saveState();
     await pullAll(true); renderContent();
     toast('โหลดไฟล์สำรองแล้ว และล้างระบบเรียบร้อย เริ่มนับใหม่');
   };
@@ -3239,6 +3333,10 @@ function bindContentEvents(){
   c.querySelectorAll('[data-period]').forEach(b=>{
     b.onclick = ()=>{ state.ui.dashPeriod = b.dataset.period; saveState(); renderContent(); };
   });
+  const dashRef = document.getElementById('dashRef');
+  if(dashRef) dashRef.addEventListener('change', ()=>{ state.ui.dashRef = dashRef.value || ''; saveState(); renderContent(); });
+  const btnDashToday = document.getElementById('btnDashToday');
+  if(btnDashToday) btnDashToday.onclick = ()=>{ state.ui.dashRef = ''; saveState(); renderContent(); };
   const btnExportDashboardPDF = document.getElementById('btnExportDashboardPDF');
   if(btnExportDashboardPDF) btnExportDashboardPDF.onclick = ()=> exportDashboardPDF(state.ui.dashPeriod || 'day');
 
@@ -3336,6 +3434,7 @@ function bindContentEvents(){
     const none = document.getElementById('custNone'); if(none) none.style.display = shown ? 'none' : '';
   });
   c.querySelectorAll('[data-cust]').forEach(tr=> tr.addEventListener('click', ()=> openCustomerModal(tr.dataset.cust)));
+  bindBillDate(c);
   attachCustomerAutofill(c, '#sellerName, #buyerName', '#sellerPhone, #buyerPhone', '#sellerIdCard', '#sellerAddress');
 
   // History sub-tabs
