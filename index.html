@@ -1068,13 +1068,14 @@ function renderContent(){
 
 /* ================= DASHBOARD (profit) ================= */
 function purchasesInRange(start, end){
+  const ss = systemStart(); if(start < ss) start = ss;
   return state.purchases.filter(p=>{ const d = new Date(p.date); return d>=start && d<end; });
 }
 function sumProfit(list){ return list.reduce((a,p)=>a+p.totalProfit,0); }
 function sumCost(list){ return list.reduce((a,p)=>a+p.totalCost,0); }
 function sumWeight(list){ return list.reduce((a,p)=>a+p.items.reduce((s,i)=>s+i.qty,0),0); }
 
-function dashRefDate(){ const r = state.ui.dashRef; if(r && /^\d{4}-\d{2}-\d{2}$/.test(r)){ const d = new Date(r+'T12:00:00'); if(!isNaN(d) && d <= new Date()) return d; } return null; }
+function dashRefDate(){ const r = state.ui.dashRef; if(r && /^\d{4}-\d{2}-\d{2}$/.test(r)){ const d = new Date(r+'T12:00:00'); if(!isNaN(d) && d <= new Date()) return (d < systemStart() ? systemStart() : d); } return null; }
 function buildBuckets(period){
   const today = dashRefDate() || new Date();
   const buckets = [];
@@ -1142,7 +1143,7 @@ function getDashboardData(period){
   const overhead = overheadForRange(current.start, current.end);
   const netProfit = current.profit - overhead;
   const prev = buckets.length > 1 ? buckets[buckets.length-2] : null;
-  const salesList = state.sales.filter(x=>{ const d=new Date(x.date); return d>=current.start && d<current.end; });
+  const salesList = state.sales.filter(x=>{ const d=new Date(x.date); return d>=current.start && d>=systemStart() && d<current.end; });
   const salesTotal = salesList.reduce((a,x)=>a+x.totalAmount,0);
   return { buckets, current, prev, maxAbs, breakdown, todayPurchases, totalStockValue, highStock, overhead, netProfit, salesList, salesTotal };
 }
@@ -1273,7 +1274,7 @@ function viewDashboard(){
               <button class="period-tab ${period==='year'?'active':''}" data-period="year">ปี</button>
             </div>
             <label class="dash-ref" style="display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted);">ดูย้อนหลัง
-              <input type="date" id="dashRef" max="${new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}" value="${esc(state.ui.dashRef||'')}" style="padding:5px 8px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); font-size:13px;"></label>
+              <input type="date" id="dashRef" min="${startDateStr()}" max="${new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}" value="${esc(state.ui.dashRef||'')}" style="padding:5px 8px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); font-size:13px;"></label>
             ${state.ui.dashRef ? `<button class="btn small" id="btnDashToday">กลับปัจจุบัน</button>` : ''}
             <button class="btn primary small" id="btnExportDashboardPDF">${ic('download')} PDF</button>
           </div>
@@ -2270,7 +2271,12 @@ function dailyRateOf(o){
   if(o.frequency==='yearly') return o.amount/365;
   return 0; // 'once' handled separately by exact date
 }
+/* the shop starts using the system on this day; everything before it counts as 0 (no bills, no overhead) */
+const DEFAULT_START_DATE = '2026-11-23';
+function startDateStr(){ const v = state.shop && state.shop.startDate; return /^\d{4}-\d{2}-\d{2}$/.test(v||'') ? v : DEFAULT_START_DATE; }
+function systemStart(){ return new Date(startDateStr()+'T00:00:00'); }
 function overheadForRange(start, end){
+  const ss = systemStart(); if(start < ss) start = ss;
   const days = Math.max(0, Math.round((end-start)/86400000));
   let total = 0;
   state.overheadCosts.forEach(o=>{
@@ -2665,7 +2671,7 @@ let billDateStr = '';   // '' = now; otherwise 'YYYY-MM-DDTHH:mm' (local) chosen
 function nowLocalInput(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
 function billDateFieldHTML(id){
   return `<label style="flex:1 1 100%; display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted);">วันที่บิล <span style="opacity:.8;">(เว้นว่าง = ตอนนี้ · เลือกวันเก่าเพื่อลงบิลย้อนหลัง)</span>
-    <input id="${id}" class="bill-date-input" type="datetime-local" max="${nowLocalInput()}" value="${esc(billDateStr)}" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); color:var(--ink); font-size:14px;"></label>`;
+    <input id="${id}" class="bill-date-input" type="datetime-local" min="${startDateStr()}T00:00" max="${nowLocalInput()}" value="${esc(billDateStr)}" style="width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--line); border-radius:12px; background:var(--paper); color:var(--ink); font-size:14px;"></label>`;
 }
 function bindBillDate(root){
   root.querySelectorAll('.bill-date-input').forEach(el=> el.addEventListener('change', ()=>{
@@ -2678,6 +2684,7 @@ function resolveBillDate(txDateIso){
   const d = new Date(billDateStr);
   if(isNaN(d)) return { date:txDateIso };
   if(d.getTime() > Date.now() + 60000){ toast('วันที่บิลต้องไม่เกินเวลาปัจจุบัน','err'); return null; }
+  if(d < systemStart()){ toast('วันที่บิลต้องไม่ก่อนวันเริ่มใช้ระบบ ('+new Date(startDateStr()).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'})+')','err'); return null; }
   const now = new Date();
   return { date:d.toISOString(), backdated: (now - d) > 10*60000, enteredAt: now.toISOString() };
 }
@@ -2722,7 +2729,7 @@ function openBillEditModal(kind, id){
   const fld = 'width:100%; box-sizing:border-box; padding:11px 14px; border:1px solid var(--line); border-radius:14px; background:var(--paper); color:var(--ink);';
   openModal('แก้ข้อมูลบิล '+(buy?'#':'#S')+String(doc.no).padStart(4,'0'), `
     ${fields.map(([k,label,mode])=>`<div class="field"><label>${label}</label><input data-bf="${k}" ${mode==='tel'?'type="tel" inputmode="tel"':mode==='numeric'?'inputmode="numeric"':''} style="${fld}" value="${esc(doc[k]||'')}"></div>`).join('')}
-    <div class="field"><label>วันที่/เวลาบิล</label><input id="bfDate" type="datetime-local" max="${nowLocalInput()}" style="${fld}" value="${toLocalInput(doc.date)}"></div>
+    <div class="field"><label>วันที่/เวลาบิล</label><input id="bfDate" type="datetime-local" min="${startDateStr()}T00:00" max="${nowLocalInput()}" style="${fld}" value="${toLocalInput(doc.date)}"></div>
     <div class="field-hint">รายการสินค้าและยอดเงินแก้ไม่ได้ (ถ้าผิด ให้ลบบิลแล้วลงใหม่) ทุกการแก้ไขจะถูกจดไว้ในบิลว่าแก้อะไรจากอะไรเป็นอะไร</div>`,
     `<button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mSave">บันทึก</button>`);
   document.getElementById('mCancel').onclick = ()=> buy ? openReceiptModal(id,{fromHistory:true}) : openSaleReceiptModal(id,{fromHistory:true});
@@ -2736,6 +2743,7 @@ function openBillEditModal(kind, id){
     if(dv && dv !== toLocalInput(doc.date)){
       const d = new Date(dv);
       if(d.getTime() > Date.now()+60000){ toast('วันที่บิลต้องไม่เกินเวลาปัจจุบัน','err'); return; }
+      if(d < systemStart()){ toast('วันที่บิลต้องไม่ก่อนวันเริ่มใช้ระบบ','err'); return; }
       changes.push({ label:'วันที่/เวลา', from:fmtDate(doc.date), to:fmtDate(d.toISOString()) }); nd.date = d.toISOString();
     }
     if(!changes.length){ toast('ไม่มีอะไรเปลี่ยน'); return; }
@@ -3040,6 +3048,7 @@ function viewSettings(){
           <div class="field"><label>เลขผู้เสียภาษี</label><input id="sTaxId" value="${esc(s.taxId)}" placeholder="ไม่บังคับ"></div>
         </div>
         <div class="field"><label>ข้อความท้ายใบรับซื้อ</label><input id="sNote" value="${esc(s.note)}"></div>
+        <div class="field"><label>วันเริ่มใช้ระบบ</label><input id="sStart" type="date" value="${startDateStr()}"><div class="field-hint">แดชบอร์ดนับกำไร/ต้นทุนแฝงตั้งแต่วันนี้เป็นต้นไป วันก่อนหน้านั้นเป็น 0 ทั้งหมด</div></div>
         <div class="field"><label>แจ้งเตือนเมื่อวัสดุคงเหลือเกิน (ควรขายออก)</label><input id="sHighStock" type="number" min="0" value="${s.highStockAlert}"></div>
         <button class="btn primary" id="btnSaveSettings">บันทึกการตั้งค่า</button>
       </div>
@@ -3582,10 +3591,11 @@ function bindContentEvents(){
     state.shop.note = document.getElementById('sNote').value.trim();
     const high = parseFloat(document.getElementById('sHighStock').value);
     state.shop.highStockAlert = isNaN(high) ? 150 : high;
+    const st = document.getElementById('sStart'); if(st && /^\d{4}-\d{2}-\d{2}$/.test(st.value)) state.shop.startDate = st.value;
     saveState();
   };
   /* save as soon as a field is finished (not only via the button) so edits are never lost */
-  ['sName','sAddress','sPhone','sTaxId','sNote','sHighStock'].forEach(id=>{
+  ['sName','sAddress','sPhone','sTaxId','sNote','sHighStock','sStart'].forEach(id=>{
     const el = document.getElementById(id);
     if(el) el.addEventListener('change', ()=>{ applyShopFields(); toast('บันทึกแล้ว'); });
   });
