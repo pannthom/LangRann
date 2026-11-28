@@ -1869,6 +1869,7 @@ function viewBuySell(mode){
   const cats = ['ทั้งหมด', ...allCategories()];
   let list = state.materials.filter(m => !q || m.name.toLowerCase().includes(q) || m.sku.toLowerCase().includes(q));
   if(state.ui[catKey] !== 'ทั้งหมด') list = list.filter(m=>m.category===state.ui[catKey]);
+  const hiddenNoStock = isSell ? list.filter(m=>!(m.stock>0)).length : 0;
   if(isSell) list = list.filter(m=>m.stock>0);
 
   const cart = cartArray(mode);
@@ -1889,6 +1890,7 @@ function viewBuySell(mode){
             ${cats.map(c=>`<option value="${esc(c)}" ${c===state.ui[catKey]?'selected':''}>${esc(c)}</option>`).join('')}
           </select>
         </div>
+        ${isSell && hiddenNoStock ? `<div class="field-hint" style="margin:0 2px 12px;">แสดงเฉพาะสินค้าที่มีในสต๊อก · ซ่อน ${hiddenNoStock} รายการที่สต๊อกเป็น 0 (รับซื้อเข้ามาก่อนถึงจะขายได้)</div>` : ''}
         ${list.length ? catGroups(list).map(g=>`
         <section class="cat-sec" style="--ch:${catHue(g.cat)};">
           <div class="cat-head"><span class="cat-dot"></span><span class="cat-name">${esc(g.cat)}</span><span class="cat-count">${g.items.length} รายการ</span></div>
