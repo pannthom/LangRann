@@ -2001,7 +2001,7 @@ function openWholesaleModal(m, existing){
   const num = el => { const v = parseFloat(el.value); return isFinite(v) && v>0 ? v : 0; };
   const refresh = ()=>{
     const qty = num(q)*k(), price = num(p)/k();
-    const over = qty > m.stock;
+    const over = false;
     tot.innerHTML = `รวม <b style="font-size:24px; color:var(--ink);">฿${money(qty*price)}</b>${over?' <span style="color:var(--loss);">· สต๊อกไม่พอ</span>':''}`;
     note.textContent = (u==='ton' && qty) ? `= ${formatQty(qty)} ${m.unit}` : '';
     ok.disabled = !(qty>0 && price>0 && !over);
