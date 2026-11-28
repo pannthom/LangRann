@@ -130,19 +130,14 @@ begin
   -- ขายส่ง (ล็อตใหญ่) ทำได้เฉพาะ admin
   if coalesce((doc->>'wholesale')::boolean,false) and r <> 'admin' then raise exception 'no permission'; end if;
   lock table public.sales in share row exclusive mode;
-  for it in select * from jsonb_array_elements(doc->'items') loop
-    select stock into cur from public.materials where id = it->>'mid' for update;
-    if cur is null or cur < (it->>'qty')::numeric then
-      raise exception 'insufficient stock: %', coalesce(it->>'name','?');
-    end if;
-  end loop;
+  -- ขายได้แม้สต๊อกไม่พอ (ของที่มีมาก่อนเริ่มระบบ) : สต๊อกจะลดลงได้ต่ำสุดที่ 0
   select coalesce(max(no),0) + 1 into n from public.sales;
   d := (doc - 'no') || jsonb_build_object('id', sid, 'no', n);
   insert into public.sales(id, no, date, created_by, data)
   values (sid, n, coalesce((doc->>'date')::timestamptz, now()), auth.uid(), d);
   for it in select * from jsonb_array_elements(doc->'items') loop
     update public.materials
-       set stock = round(stock - (it->>'qty')::numeric, 3), updated_at = now()
+       set stock = greatest(0, round(stock - (it->>'qty')::numeric, 3)), updated_at = now()
      where id = it->>'mid';
   end loop;
   return jsonb_build_object('id', sid, 'no', n);

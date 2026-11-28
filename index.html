@@ -1830,7 +1830,7 @@ function cartItemsHTML(mode){
   return cart.map(c=>{
     const m = getMaterial(c.materialId); if(!m) return '';
     const price = cartPrice(c, m, mode);
-    const overStock = mode==='sell' && c.qty >= m.stock;
+    const overStock = false;
     return `
     <div class="cart-row">
       <div class="ci-name">${esc(m.name)}<div class="p">฿<input type="number" class="mono cart-price-input" data-cart-price="${m.id}" data-cart-mode="${mode}" value="${price}" min="0" step="0.01" inputmode="decimal" title="แก้ราคาเฉพาะบิลนี้"> × ${formatQty(c.qty)} ${esc(m.unit)} <span class="ws-tag" data-ptag="${m.id}" style="${c.price!=null?'':'display:none;'}${(mode==='sell'&&isWholesale())?'':' background:#f97316; color:#fff;'}">${(mode==='sell'&&isWholesale())?'ขายส่ง':'ราคาพิเศษ'}</span>${mode==='sell'?` <span style="color:var(--muted);">(มี ${formatQty(m.stock)})</span>`:''}</div></div>
@@ -1869,8 +1869,7 @@ function viewBuySell(mode){
   const cats = ['ทั้งหมด', ...allCategories()];
   let list = state.materials.filter(m => !q || (m.name+' '+m.sku+' '+(m.category||'')).toLowerCase().includes(q));
   if(state.ui[catKey] !== 'ทั้งหมด') list = list.filter(m=>m.category===state.ui[catKey]);
-  const hiddenNoStock = isSell ? list.filter(m=>!(m.stock>0)).length : 0;
-  if(isSell) list = list.filter(m=>m.stock>0);
+  const hiddenNoStock = 0;
 
   const cart = cartArray(mode);
   const cartAmount = cartTotalAmount(mode);
@@ -1941,8 +1940,7 @@ function openWeightModal(mode, mid){
   const basePrice = materialPrice(m, mode);
   const startPrice = existing ? cartPrice(existing, m, mode) : basePrice;   // adding more to a line keeps that line's price
   const inCart = (existing||{}).qty || 0;
-  const maxQty = isSell ? Number((m.stock - inCart).toFixed(3)) : Infinity;
-  if(isSell && maxQty <= 0){ toast('สต๊อกไม่พอ','err'); return; }
+  const maxQty = Infinity;
   openModal(esc(m.name), `
     <div style="text-align:center;">
       <div style="color:var(--muted); font-size:13px; margin-bottom:10px; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px 6px;"><span>ราคา ฿</span><input id="wtPrice" type="number" inputmode="decimal" min="0" step="0.01" value="${startPrice}" title="แก้ราคาเฉพาะบิลนี้" style="width:84px; font-size:16px; font-weight:600; text-align:center; padding:4px 6px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink);"><span>/ ${esc(m.unit)}</span><span id="wtSp" style="color:#f97316; font-weight:700; display:none;">ราคาพิเศษ</span>${isSell?` · เหลือ ${formatQty(maxQty)} ${esc(m.unit)}`:''}${inCart?` · ในรายการแล้ว ${formatQty(inCart)}`:''}</div>
@@ -2024,7 +2022,6 @@ function openWholesaleModal(m, existing){
   const submit = ()=>{
     const qty = Number((num(q)*k()).toFixed(3)), price = Number((num(p)/k()).toFixed(4));
     if(!(qty>0 && price>0)) return;
-    if(qty>m.stock){ toast('สต๊อกไม่พอ','err'); return; }
     closeModal(); setWholesaleLine(m.id, qty, price);
   };
   ok.onclick = submit;
@@ -2047,7 +2044,6 @@ function addToCart(mode, mid, qty, unitPrice){
   const row = cart.find(c=>c.materialId===mid);
   if(mode==='sell'){
     const current = row ? row.qty : 0;
-    if(current+qty > m.stock){ toast('สต๊อกไม่พอ','err'); return; }
   }
   if(row){ row.qty = Number((row.qty + qty).toFixed(3)); }
   else cart.push({materialId:mid, qty});
@@ -2066,7 +2062,6 @@ function changeCartQty(mode, mid, delta){
   const next = Number((row.qty + delta).toFixed(2));
   if(next <= 0){ setCartArray(mode, cart.filter(c=>c.materialId!==mid)); }
   else{
-    if(mode==='sell' && m && next > m.stock){ toast('สต๊อกไม่พอ','err'); return; }
     row.qty = next;
   }
   saveState(); renderContent(); refreshCartSheetIfOpen(mode);
@@ -2078,8 +2073,7 @@ function setCartQty(mode, mid, rawValue){
   const m = getMaterial(mid);
   const v = parseFloat(rawValue);
   if(isNaN(v) || v<=0){ setCartArray(mode, cart.filter(c=>c.materialId!==mid)); saveState(); renderContent(); refreshCartSheetIfOpen(mode); return; }
-  if(mode==='sell' && m && v > m.stock){ toast('สต๊อกไม่พอ ปรับเป็นจำนวนคงเหลือสูงสุดแล้ว','err'); row.qty = m.stock; }
-  else row.qty = v;
+  row.qty = v;
   saveState(); renderContent(); refreshCartSheetIfOpen(mode);
 }
 function setCartPrice(mode, mid, rawValue){
@@ -2255,7 +2249,7 @@ async function sellCheckout(buyerNameArg, buyerPhoneArg){
   if(!state.sellCart.length || txBusy) return;
   for(const c of state.sellCart){
     const m = getMaterial(c.materialId);
-    if(!m || c.qty > m.stock){ toast(`สต๊อกไม่พอสำหรับ ${m?m.name:'สินค้า'}`,'err'); return; }
+    if(!m){ toast('ไม่พบสินค้า','err'); return; }
   }
   const buyerName = buyerNameArg != null ? buyerNameArg : (document.getElementById('buyerName') ? document.getElementById('buyerName').value.trim() : '');
   const buyerPhone = buyerPhoneArg != null ? buyerPhoneArg : (document.getElementById('buyerPhone') ? document.getElementById('buyerPhone').value.trim() : '');
