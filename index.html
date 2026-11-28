@@ -964,7 +964,7 @@ function render(){
   if(!tabs.some(t=>t.id===state.ui.tab)) state.ui.tab = tabs[0].id;
   const tabMeta = tabs.find(t=>t.id===state.ui.tab) || tabs[0];
   const todayPurchases = state.purchases.filter(p=>isToday(p.date));
-  const todayProfit = todayPurchases.reduce((a,p)=>a+(p.totalProfit||0),0);
+  const todayProfit = todayPurchases.reduce((a,p)=>a+billProfit(p),0);
 
   app.innerHTML = `
     <aside class="sidebar">
@@ -1071,7 +1071,18 @@ function purchasesInRange(start, end){
   const ss = systemStart(); if(start < ss) start = ss;
   return state.purchases.filter(p=>{ const d = new Date(p.date); return d>=start && d<end; });
 }
-function sumProfit(list){ return list.reduce((a,p)=>a+p.totalProfit,0); }
+/* Profit of a purchase line = (sell price − buy price) × qty. The sell price saved on the bill is used when it was set;
+   if the product had no sell price yet when the bill was made (0), the CURRENT sell price is used, so setting prices later fixes old bills.
+   A line whose product still has no sell price counts as 0 profit (unknown), not as a loss. */
+function itemSellRef(i){
+  if(i.sellPrice > 0) return i.sellPrice;
+  const m = getMaterial(i.mid);
+  return (m && m.sellPrice > 0) ? m.sellPrice : 0;
+}
+function itemProfit(i){ const sp = itemSellRef(i); return sp > 0 ? Number(((sp - i.buyPrice) * i.qty).toFixed(2)) : 0; }
+function billProfit(p){ return Number(p.items.reduce((a,i)=>a+itemProfit(i),0).toFixed(2)); }
+function unpricedLines(list){ return list.reduce((n,p)=> n + p.items.filter(i=>itemSellRef(i)<=0).length, 0); }
+function sumProfit(list){ return list.reduce((a,p)=>a+billProfit(p),0); }
 function sumCost(list){ return list.reduce((a,p)=>a+p.totalCost,0); }
 function sumWeight(list){ return list.reduce((a,p)=>a+p.items.reduce((s,i)=>s+i.qty,0),0); }
 
@@ -1118,7 +1129,7 @@ function breakdownByMaterial(list){
   const map = {};
   list.forEach(p=> p.items.forEach(i=>{
     if(!map[i.name]) map[i.name] = { name:i.name, unit:i.unit, qty:0, cost:0, profit:0 };
-    map[i.name].qty += i.qty; map[i.name].cost += i.cost; map[i.name].profit += i.profit;
+    map[i.name].qty += i.qty; map[i.name].cost += i.cost; map[i.name].profit += itemProfit(i);
   }));
   return Object.values(map).sort((a,b)=>b.profit-a.profit);
 }
@@ -1279,7 +1290,7 @@ function viewDashboard(){
             <button class="btn primary small" id="btnExportDashboardPDF">${ic('download')} PDF</button>
           </div>
         </div>
-        <div class="chart-sub">แท่งเหนือเส้น = กำไร · แท่งสีแดงใต้เส้น = ขาดทุน (หักต้นทุนแฝงแล้ว)</div>
+        <div class="chart-sub">แท่งเหนือเส้น = กำไร · แท่งสีแดงใต้เส้น = ขาดทุน (หักต้นทุนแฝงแล้ว)${unpricedLines(current.list)?` · <span style="color:#f97316; font-weight:600;">⚠ ${unpricedLines(current.list)} รายการยังไม่ได้ตั้งราคาขาย (ยังไม่นับกำไร)</span>`:''}</div>
         ${chartHTML(buckets, maxAbs)}
       </div>
 
@@ -2591,7 +2602,7 @@ function viewPurchaseHistory(){
               <td>${p.sellerName ? esc(p.sellerName) : '<span style="color:var(--muted);">—</span>'}</td>
               <td class="num">${p.items.length}</td>
               <td class="num mono">฿${money(p.totalCost)}</td>
-              ${isAdmin()?`<td class="num mono ${plClass(p.totalProfit)}" style="font-weight:600;">${plMoney(p.totalProfit)}</td>`:''}
+              ${isAdmin()?`<td class="num mono ${plClass(billProfit(p))}" style="font-weight:600;">${plMoney(billProfit(p))}</td>`:''}
               <td class="num" onclick="event.stopPropagation()">
                 <button class="btn small icon-only" data-view-receipt="${p.id}" title="ดูใบรับซื้อ">${ic('receipt')}</button>
                 <button class="btn small icon-only" data-pdf-receipt="${p.id}" title="ดาวน์โหลด PDF">${ic('download')}</button>
@@ -3137,7 +3148,7 @@ function backupPagesHTML(){
   const shop = state.shop.name || 'ร้านรับซื้อของเก่า';
   const stamp = fmtDate(new Date().toISOString());
   const buyTotal = state.purchases.reduce((a,p)=>a+p.totalCost,0);
-  const buyProfit = state.purchases.reduce((a,p)=>a+p.totalProfit,0);
+  const buyProfit = state.purchases.reduce((a,p)=>a+billProfit(p),0);
   const sellTotal = state.sales.reduce((a,p)=>a+p.totalAmount,0);
   const ovh = state.overheadCosts.reduce((a,o)=>a+o.amount,0);
   const stockVal = state.materials.reduce((a,m)=>a+m.buyPrice*m.stock,0);
