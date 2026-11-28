@@ -1304,6 +1304,7 @@ function viewDashboard(){
               <input type="date" id="dashRef" min="${startDateStr()}" max="${new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)}" value="${esc(state.ui.dashRef||'')}" style="padding:5px 8px; border:1px solid var(--line); border-radius:10px; background:var(--paper); color:var(--ink); font-size:13px;"></label>
             ${state.ui.dashRef ? `<button class="btn small" id="btnDashToday">กลับปัจจุบัน</button>` : ''}
             <button class="btn primary small" id="btnExportDashboardPDF">${ic('download')} PDF</button>
+            <button class="btn small" id="btnExportDashboardImg">${ic('download')} รูปภาพ</button>
           </div>
         </div>
         <div class="chart-sub">แท่งเหนือเส้น = กำไร · แท่งสีแดงใต้เส้น = ขาดทุน (หักต้นทุนแฝงแล้ว)${unpricedLines(current.list)?` · <span style="color:#f97316; font-weight:600;">⚠ ${unpricedLines(current.list)} รายการยังไม่ได้ตั้งราคาขาย (ยังไม่นับกำไร)</span>`:''}</div>
@@ -1475,6 +1476,35 @@ function dashboardReportHTML(period){
       </table>` : ''}
     </div>
   `;
+}
+
+async function exportDashboardImage(period){
+  const btn = document.getElementById('btnExportDashboardImg');
+  if(btn){ btn.disabled = true; btn.textContent = 'กำลังสร้างรูป...'; }
+  try{
+    if(document.fonts && document.fonts.ready){ await document.fonts.ready; }
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = 'position:fixed; left:-9999px; top:0; width:794px;';
+    wrapper.innerHTML = dashboardReportHTML(period);
+    document.body.appendChild(wrapper);
+    const canvas = await html2canvas(wrapper.firstElementChild, { scale:2.5, backgroundColor:'#E8EBF1', windowWidth:794 });
+    document.body.removeChild(wrapper);
+    const blob = await new Promise(r=>canvas.toBlob(r,'image/png'));
+    const stamp = (dashRefDate() ? state.ui.dashRef : new Date().toISOString().slice(0,10));
+    const file = new File([blob], `รายงานกำไร-${period}-${stamp}.png`, {type:'image/png'});
+    if(IS_MOBILE_OS && navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:file.name});
+    }else{
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name;
+      document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      toast('บันทึกรูปรายงานแล้ว');
+    }
+  }catch(e){
+    if(e && e.name==='AbortError') return;
+    console.error(e); toast('สร้างรูปไม่สำเร็จ ลองอีกครั้ง','err');
+  }finally{
+    if(btn){ btn.disabled = false; btn.innerHTML = ic('download') + ' รูปภาพ'; }
+  }
 }
 
 async function exportDashboardPDF(period){
@@ -3410,6 +3440,8 @@ function bindContentEvents(){
   if(btnDashToday) btnDashToday.onclick = ()=>{ state.ui.dashRef = ''; saveState(); renderContent(); };
   const btnExportDashboardPDF = document.getElementById('btnExportDashboardPDF');
   if(btnExportDashboardPDF) btnExportDashboardPDF.onclick = ()=> exportDashboardPDF(state.ui.dashPeriod || 'day');
+  const btnExportDashboardImg = document.getElementById('btnExportDashboardImg');
+  if(btnExportDashboardImg) btnExportDashboardImg.onclick = ()=> exportDashboardImage(state.ui.dashPeriod || 'day');
 
   if(state.ui.tab !== 'stock') window.__stockTyping = false;
   const lo2=document.getElementById('btnLogout2'); if(lo2) lo2.onclick=logout;
