@@ -1281,25 +1281,25 @@ function viewDashboard(){
         </div>
       </div>
 
-      <div class="stat-card">
+      <div class="stat-card tappable" data-dash-detail="sales">
         <div class="sc-top"><div class="sc-label">กำไรขั้นต้น</div><div class="sc-icon lime">${ic('chart')}</div></div>
         <div class="sc-value ${plClass(current.profit)}">฿${money(current.profit)}</div>
-        <div class="sc-sub">จากขายจริง ${salesList.length} บิล · ยอดขาย ฿${money(salesTotal)}</div>
+        <div class="sc-sub">จากขายจริง ${salesList.length} บิล · ยอดขาย ฿${money(salesTotal)} · <u>แตะดูรายละเอียด</u></div>
       </div>
       <div class="stat-card">
         <div class="sc-top"><div class="sc-label">ต้นทุนแฝง</div><div class="sc-icon red">${ic('cash')}</div></div>
         <div class="sc-value pl-down">−฿${money(overhead)}</div>
         <div class="sc-sub">ค่าแรง ค่าไฟ ค่าน้ำมัน ฯลฯ</div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card tappable" data-dash-detail="buy">
         <div class="sc-top"><div class="sc-label">จ่ายซื้อของ</div><div class="sc-icon dark">${ic('scale')}</div></div>
         <div class="sc-value">฿${money(current.cost)}</div>
-        <div class="sc-sub">น้ำหนักรวม ${formatQty(current.weight)}</div>
+        <div class="sc-sub">น้ำหนักรวม ${formatQty(current.weight)} · <u>แตะดูรายละเอียด</u></div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card tappable" data-dash-detail="sales">
         <div class="sc-top"><div class="sc-label">ยอดขายออก</div><div class="sc-icon">${ic('tag')}</div></div>
         <div class="sc-value">฿${money(salesTotal)}</div>
-        <div class="sc-sub">${salesList.length} รายการขาย</div>
+        <div class="sc-sub">${salesList.length} รายการขาย · <u>แตะดูรายละเอียด</u></div>
       </div>
     </div>
 
@@ -3440,10 +3440,51 @@ function filterProductCards(root, raw){
   });
   const none = document.getElementById('posNone'); if(none) none.style.display = total ? 'none' : '';
 }
+function openDashDetail(kind){
+  const period = state.ui.dashPeriod || 'day';
+  const { current } = getDashboardData(period);
+  const isSales = kind==='sales';
+  const list = (isSales ? current.sales : current.list).slice().sort((a,b)=> new Date(b.date)-new Date(a.date));
+  let body;
+  if(isSales){
+    const rev = current.revenue, gp = current.profit, cost = rev - gp;
+    body = `
+      <div class="dd-sum">
+        <div><span>ยอดขาย</span><b>฿${money(rev)}</b></div>
+        <div><span>ต้นทุนของที่ขาย</span><b>฿${money(cost)}</b></div>
+        <div><span>กำไร</span><b class="${plClass(gp)}">${plMoney(gp)}</b></div>
+      </div>
+      ${list.length ? `<div class="table-scroll"><table class="rt"><thead><tr><th>เลขที่</th><th>วันที่</th><th>ผู้ซื้อ</th><th class="num">ยอดขาย</th><th class="num">กำไร</th></tr></thead><tbody>
+        ${list.map(x=>`<tr class="receipt-list-row" data-dd-sale="${x.id}">
+          <td class="mono">#S${String(x.no).padStart(4,'0')}</td><td>${fmtDate(x.date)}</td>
+          <td>${x.buyerName?esc(x.buyerName):'<span style="color:var(--muted);">—</span>'}</td>
+          <td class="num mono">฿${money(x.totalAmount)}</td><td class="num mono ${plClass(saleProfit(x))}">${plMoney(saleProfit(x))}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty"><div>ยังไม่มีการขายในช่วงนี้</div></div>`}`;
+  }else{
+    body = `
+      <div class="dd-sum">
+        <div><span>จ่ายซื้อของรวม</span><b>฿${money(current.cost)}</b></div>
+        <div><span>จำนวนบิล</span><b>${current.count}</b></div>
+        <div><span>น้ำหนักรวม</span><b>${formatQty(current.weight)}</b></div>
+      </div>
+      ${list.length ? `<div class="table-scroll"><table class="rt"><thead><tr><th>เลขที่</th><th>วันที่</th><th>ผู้ขาย</th><th class="num">จ่าย</th></tr></thead><tbody>
+        ${list.map(x=>`<tr class="receipt-list-row" data-dd-buy="${x.id}">
+          <td class="mono">#${String(x.no).padStart(4,'0')}</td><td>${fmtDate(x.date)}</td>
+          <td>${x.sellerName?esc(x.sellerName):'<span style="color:var(--muted);">—</span>'}</td>
+          <td class="num mono">฿${money(x.totalCost)}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty"><div>ยังไม่มีการรับซื้อในช่วงนี้</div></div>`}`;
+  }
+  openModal((isSales?'รายละเอียดการขายออก · ':'รายละเอียดการรับซื้อ · ')+periodLabel(period), `<style>.dd-sum{display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;} .dd-sum div{flex:1; min-width:96px; background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:8px 10px; display:flex; flex-direction:column; gap:2px;} .dd-sum span{font-size:11.5px; color:var(--muted);} .dd-sum b{font-size:16px;}</style>${body}`, `<button class="btn" id="mClose">ปิด</button>`);
+  const cl = document.getElementById('mClose'); if(cl) cl.onclick = closeModal;
+  document.querySelectorAll('[data-dd-sale]').forEach(r=> r.onclick = ()=> openSaleReceiptModal(r.dataset.ddSale));
+  document.querySelectorAll('[data-dd-buy]').forEach(r=> r.onclick = ()=> openReceiptModal(r.dataset.ddBuy));
+}
+
 function bindContentEvents(){
   const c = document.getElementById('content');
   if(!c) return;
 
+  c.querySelectorAll('[data-dash-detail]').forEach(el=>{ el.style.cursor='pointer'; el.addEventListener('click', ()=> openDashDetail(el.dataset.dashDetail)); });
   // dashboard period tabs
   c.querySelectorAll('[data-period]').forEach(b=>{
     b.onclick = ()=>{ state.ui.dashPeriod = b.dataset.period; saveState(); renderContent(); };
