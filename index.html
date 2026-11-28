@@ -1867,7 +1867,7 @@ function viewBuySell(mode){
   const catKey = isSell ? 'sellCat' : 'posCat';
   const q = (state.ui[qKey]||'').trim().toLowerCase();
   const cats = ['ทั้งหมด', ...allCategories()];
-  let list = state.materials.filter(m => !q || m.name.toLowerCase().includes(q) || m.sku.toLowerCase().includes(q));
+  let list = state.materials.filter(m => !q || (m.name+' '+m.sku+' '+(m.category||'')).toLowerCase().includes(q));
   if(state.ui[catKey] !== 'ทั้งหมด') list = list.filter(m=>m.category===state.ui[catKey]);
   const hiddenNoStock = isSell ? list.filter(m=>!(m.stock>0)).length : 0;
   if(isSell) list = list.filter(m=>m.stock>0);
@@ -1896,7 +1896,7 @@ function viewBuySell(mode){
           <div class="cat-head"><span class="cat-dot"></span><span class="cat-name">${esc(g.cat)}</span><span class="cat-count">${g.items.length} รายการ</span></div>
           <div class="product-grid">
             ${g.items.map(m=>`
-            <button class="p-card" data-add="${m.id}" data-cart-mode="${mode}">
+            <button class="p-card" data-add="${m.id}" data-cart-mode="${mode}" data-s="${esc((m.name+' '+m.sku+' '+(m.category||'')).toLowerCase())}">
               <div class="p-thumb">${m.image ? `<img src="${m.image}" alt="">` : ic('image')}</div>
               <div class="cat">${esc(m.category)}</div>
               <div class="nm">${esc(m.name)}</div>
@@ -1904,7 +1904,7 @@ function viewBuySell(mode){
               <div class="st">มีในสต๊อก ${formatQty(m.stock)} ${esc(m.unit)}</div>
             </button>`).join('')}
           </div>
-        </section>`).join('') : `<div class="empty">${ic('search')}<div>${isSell?'ไม่มีวัสดุในสต๊อกให้ขาย':'ไม่พบประเภทของเก่า'}</div></div>`}
+        </section>`).join('') + `<div class="empty" id="posNone" style="display:none;">${ic('search')}<div>ไม่พบรายการที่ค้นหา</div></div>` : `<div class="empty">${ic('search')}<div>${isSell?'ไม่มีวัสดุในสต๊อกให้ขาย':'ไม่พบประเภทของเก่า'}</div></div>`}
       </div>
 
       <div class="cart-panel">
@@ -3373,6 +3373,19 @@ function closeModal(replacing){
 }
 
 /* ================= EVENT BINDING ================= */
+/* filter the product cards in place while typing: the search box keeps focus (the keyboard stays open) and the page does not jump */
+function filterProductCards(root, raw){
+  const q = String(raw||'').trim().toLowerCase();
+  let total = 0;
+  root.querySelectorAll('.cat-sec').forEach(sec=>{
+    let n = 0;
+    sec.querySelectorAll('.p-card').forEach(card=>{ const ok = !q || (card.dataset.s||'').includes(q); card.style.display = ok ? '' : 'none'; if(ok) n++; });
+    sec.style.display = n ? '' : 'none';
+    const cnt = sec.querySelector('.cat-count'); if(cnt) cnt.textContent = n+' รายการ';
+    total += n;
+  });
+  const none = document.getElementById('posNone'); if(none) none.style.display = total ? 'none' : '';
+}
 function bindContentEvents(){
   const c = document.getElementById('content');
   if(!c) return;
@@ -3396,7 +3409,7 @@ function bindContentEvents(){
     stockSearch.addEventListener('input', ()=>{ state.ui.stockQ = stockSearch.value; window.__stockTyping = true; renderContent(); });
     // refocus only while the user is actively typing — never steal focus (pops up keyboard) on tab open
     if(window.__stockTyping){
-      stockSearch.focus(); stockSearch.selectionStart = stockSearch.selectionEnd = stockSearch.value.length;
+      try{ stockSearch.focus({preventScroll:true}); }catch(e){ stockSearch.focus(); } stockSearch.selectionStart = stockSearch.selectionEnd = stockSearch.value.length;
     }
   }
   // overhead costs (ต้นทุนแฝง) on the dashboard
@@ -3439,7 +3452,7 @@ function bindContentEvents(){
   // BUY screen
   const posSearch = document.getElementById('posSearch');
   if(posSearch){
-    posSearch.addEventListener('input', ()=>{ state.ui.posQ = posSearch.value; renderContent(); });
+    posSearch.addEventListener('input', ()=>{ state.ui.posQ = posSearch.value; filterProductCards(c, posSearch.value); });
   }
   const posCat = document.getElementById('posCat');
   if(posCat) posCat.addEventListener('change', ()=>{ state.ui.posCat = posCat.value; renderContent(); });
@@ -3447,7 +3460,7 @@ function bindContentEvents(){
   // SELL screen
   const sellSearch = document.getElementById('sellSearch');
   if(sellSearch){
-    sellSearch.addEventListener('input', ()=>{ state.ui.sellQ = sellSearch.value; renderContent(); });
+    sellSearch.addEventListener('input', ()=>{ state.ui.sellQ = sellSearch.value; filterProductCards(c, sellSearch.value); });
   }
   const rsB = document.getElementById('btnResetSystem'); if(rsB) rsB.onclick = ()=>{
     sb.rpc('reset_secret_status').then(({data,error})=>{
