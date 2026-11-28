@@ -1353,7 +1353,7 @@ function viewDashboard(){
           ${state.overheadCosts.map(o=>`
             <tr>
               <td class="pname">${esc(o.name)}</td>
-              <td><span class="tag">${FREQ_LABEL[o.frequency]}</span>${o.frequency==='once'&&o.date?` <span style="color:var(--muted); font-size:11.5px;">${fmtDate(o.date).split(' ')[0]}</span>`:''}</td>
+              <td><span class="tag">${FREQ_LABEL[o.frequency]}</span>${(o.frequency==='daily' && o.offDays && o.offDays.length)?` <span style="color:var(--muted); font-size:11.5px;">หยุด ${o.offDays.slice().sort().map(d=>WEEKDAY_SHORT[d]).join(' ')}</span>`:''}${o.frequency==='once'&&o.date?` <span style="color:var(--muted); font-size:11.5px;">${fmtDate(o.date).split(' ')[0]}</span>`:''}</td>
               <td class="num mono">฿${money(o.amount)}</td>
               <td class="num mono">${o.frequency==='once'?'—':'฿'+money(dailyRateOf(o))}</td>
               <td class="num">
@@ -2312,11 +2312,19 @@ function overheadForRange(start, end){
     if(o.frequency==='once'){
       if(o.date){ const d = new Date(o.date); if(d>=start && d<end) total += o.amount; }
     }else{
-      total += dailyRateOf(o) * days;
+      total += dailyRateOf(o) * paidDays(o, start, end, days);
     }
   });
   return total;
 }
+/* a daily cost (e.g. wages) is not paid on its days off (o.offDays = weekday numbers 0=Sun..6=Sat) */
+function paidDays(o, start, end, days){
+  if(o.frequency!=='daily' || !o.offDays || !o.offDays.length) return days;
+  let n = 0;
+  for(let d = new Date(start); d < end; d = addDays(d,1)){ if(!o.offDays.includes(d.getDay())) n++; }
+  return n;
+}
+const WEEKDAY_SHORT = ['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
 const FREQ_LABEL = { daily:'รายวัน', monthly:'รายเดือน', yearly:'รายปี', once:'ครั้งเดียว' };
 
 function openOverheadModal(id){
@@ -2337,6 +2345,12 @@ function openOverheadModal(id){
     <div class="field" id="fOhDateWrap" style="${editing&&editing.frequency==='once'?'':'display:none;'}">
       <label>วันที่จ่าย</label><input id="fOhDate" type="date" value="${editing&&editing.date?editing.date.slice(0,10):''}">
     </div>
+    <div class="field" id="fOhOffWrap" style="${editing&&editing.frequency==='daily'?'':'display:none;'}">
+      <label>วันหยุด (ไม่คิดค่าใช้จ่ายในวันที่เลือก)</label>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        ${WEEKDAY_SHORT.map((w,i)=>`<label style="display:flex; align-items:center; gap:4px; padding:7px 11px; border:1px solid var(--line); border-radius:999px; background:var(--paper); font-size:13.5px; cursor:pointer;"><input type="checkbox" class="oh-off" value="${i}" ${(editing&&editing.offDays||[]).includes(i)?'checked':''} style="width:auto; margin:0;"> ${w}</label>`).join('')}
+      </div>
+    </div>
     <div class="field-hint">รายการแบบรายเดือน/รายปีจะถูกคิดเฉลี่ยเป็นรายวันในการคำนวณกำไรสุทธิ</div>
   `;
   openModal(editing?'แก้ไขต้นทุนแฝง':'เพิ่มต้นทุนแฝง', body, `
@@ -2345,7 +2359,8 @@ function openOverheadModal(id){
   `);
   const freqSel = document.getElementById('fOhFreq');
   const dateWrap = document.getElementById('fOhDateWrap');
-  freqSel.addEventListener('change', ()=>{ dateWrap.style.display = freqSel.value==='once' ? '' : 'none'; });
+  const offWrap = document.getElementById('fOhOffWrap');
+  freqSel.addEventListener('change', ()=>{ dateWrap.style.display = freqSel.value==='once' ? '' : 'none'; offWrap.style.display = freqSel.value==='daily' ? '' : 'none'; });
   document.getElementById('mCancel').onclick = closeModal;
   document.getElementById('mSave').onclick = ()=>{
     const name = document.getElementById('fOhName').value.trim();
@@ -2356,8 +2371,9 @@ function openOverheadModal(id){
     if(isNaN(amount) || amount<0){ toast('กรุณากรอกจำนวนเงินให้ถูกต้อง','err'); return; }
     if(frequency==='once' && !dateVal){ toast('กรุณาเลือกวันที่','err'); return; }
     const date = frequency==='once' ? new Date(dateVal).toISOString() : null;
-    if(editing){ Object.assign(editing, {name, amount, frequency, date}); toast('แก้ไขแล้ว'); }
-    else{ state.overheadCosts.push({ id:uid('oh'), name, amount, frequency, date }); toast('เพิ่มต้นทุนแฝงแล้ว'); }
+    const offDays = frequency==='daily' ? [...document.querySelectorAll('.oh-off:checked')].map(x=>+x.value) : [];
+    if(editing){ Object.assign(editing, {name, amount, frequency, date, offDays}); toast('แก้ไขแล้ว'); }
+    else{ state.overheadCosts.push({ id:uid('oh'), name, amount, frequency, date, offDays }); toast('เพิ่มต้นทุนแฝงแล้ว'); }
     saveState(); closeModal(); renderContent();
   };
 }
