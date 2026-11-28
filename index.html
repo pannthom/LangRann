@@ -1265,12 +1265,12 @@ function viewDashboard(){
     ${(()=>{ const cc = cashOnHand(); return `
     <div class="cash-card" id="cashCard" style="cursor:pointer; background:#0F1115; color:#fff; border-radius:22px; padding:20px 22px; margin-bottom:16px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 20px;">
       <div>
-        <div style="font-size:14px; opacity:.75;">เงินสดในมือตอนนี้ (จากยอดขาย)</div>
+        <div style="font-size:14px; opacity:.75;">เงินสดในมือตอนนี้ (โดยประมาณ)</div>
         <div class="mono" style="font-size:42px; font-weight:800; line-height:1.1; color:${cc.cash<0?'#FF8A80':'#D6F53C'};">${cc.cash<0?'−':''}฿${money(Math.abs(cc.cash))}</div>
       </div>
       <div style="font-size:13px; opacity:.8; line-height:1.7; text-align:right;">
         ของในสต๊อก ≈ ฿${money(totalStockValue)}<br>
-        <u>แตะดูที่มา / ตั้งเงินตั้งต้น</u>
+        <u>แตะดูที่มา / นับเงินจริง</u>
       </div>
     </div>`; })()}
     <div class="dash-grid">
@@ -3457,25 +3457,29 @@ function cashOnHand(){
   const sales = state.sales.filter(x=> new Date(x.date) >= start).reduce((a,x)=>a+x.totalAmount,0);
   const bought = purchasesInRange(start, new Date(2100,0,1)).reduce((a,p)=>a+p.totalCost,0);
   const overhead = overheadForRange(start, farEnd);
-  return { opening, sales, bought, overhead, cash: opening + sales };   // cash in hand = money received from sales (+ optional opening cash)
+  return { opening, sales, bought, overhead, cash: opening + sales - bought - overhead };   // cash in hand = opening + sales − purchases − overhead
 }
 function openCashModal(){
   const c = cashOnHand();
+  const flow = c.sales - c.bought - c.overhead;
   openModal('เงินสดในมือ', `
     <div class="dd-sum" style="flex-direction:column;">
       <style>.dd-sum div{display:flex; flex-direction:row !important; justify-content:space-between; align-items:center;}</style>
-      <div><span>เงินตั้งต้น (ถ้าใส่ไว้)</span><b>฿${money(c.opening)}</b></div>
-      <div><span>+ เงินที่ได้จากการขายออกทั้งหมด</span><b class="pl-up">฿${money(c.sales)}</b></div>
-      <div style="border-top:2px solid var(--line);"><span><b>เงินสดในมือ (โดยประมาณ)</b></span><b>฿${money(c.cash)}</b></div>
+      <div><span>เงินตั้งต้น</span><b>฿${money(c.opening)}</b></div>
+      <div><span>+ เงินที่ขายได้</span><b class="pl-up">฿${money(c.sales)}</b></div>
+      <div><span>− จ่ายซื้อของ</span><b class="pl-down">฿${money(c.bought)}</b></div>
+      <div><span>− ต้นทุนแฝง (ค่าแรง ค่าไฟ ฯลฯ)</span><b class="pl-down">฿${money(c.overhead)}</b></div>
+      <div style="border-top:2px solid var(--line);"><span><b>เงินสดในมือ (ตามระบบ)</b></span><b>${c.cash<0?'−':''}฿${money(Math.abs(c.cash))}</b></div>
     </div>
-    <div class="field"><label>เงินสดตั้งต้น (บาท) — ไม่ใส่ก็ได้</label>
-      <input id="cashOpen" type="number" inputmode="decimal" step="0.01" value="${c.opening||''}" placeholder="0">
-      <div class="field-hint">เงินในการ์ดคิดจากยอดขายที่ได้รับจริงตั้งแต่เริ่มใช้ระบบ (ไม่หักจ่ายซื้อของและต้นทุนแฝง) ถ้าอยากบวกเงินที่มีอยู่เดิมเข้าไปด้วย ใส่ตรงนี้ได้</div></div>`,
-    `<button class="btn ghost" id="mClose">ปิด</button><button class="btn primary" id="cashSave">บันทึกเงินตั้งต้น</button>`);
+    <div class="field"><label>นับเงินจริงตอนนี้ได้เท่าไหร่ (บาท)</label>
+      <input id="cashCount" type="number" inputmode="decimal" step="0.01" placeholder="เช่น 12000">
+      <div class="field-hint">กรอกยอดที่นับได้จริงในมือ/ลิ้นชัก ระบบจะคำนวณเงินตั้งต้นให้เอง หลังจากนั้นตัวเลขจะขยับตามการซื้อ-ขายและตรงกับเงินจริง ถ้าไม่ตรงอีกเมื่อไหร่ นับแล้วกรอกใหม่ได้</div></div>`,
+    `<button class="btn ghost" id="mClose">ปิด</button><button class="btn primary" id="cashSave">บันทึกยอดที่นับ</button>`);
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('cashSave').onclick = ()=>{
-    const v = parseFloat(document.getElementById('cashOpen').value);
-    state.shop.openingCash = isNaN(v) ? 0 : v; saveState(); closeModal(); renderContent(); toast('บันทึกแล้ว');
+    const v = parseFloat(document.getElementById('cashCount').value);
+    if(isNaN(v)){ toast('กรอกยอดเงินที่นับได้','err'); return; }
+    state.shop.openingCash = Number((v - flow).toFixed(2)); saveState(); closeModal(); renderContent(); toast('บันทึกแล้ว');
   };
 }
 function openDashDetail(kind){
@@ -4032,6 +4036,7 @@ async function logout(){
 /* ---------- ดึงข้อมูลจากเซิร์ฟเวอร์ ---------- */
 async function pullAll(force){
   if(!sb || !profile) return false;
+  if(force && syncTimer){ clearTimeout(syncTimer); syncTimer = null; await syncPush(); }   // push pending local edits first so a forced refresh never overwrites them
   const admin = isAdmin();
   let res;
   try{
