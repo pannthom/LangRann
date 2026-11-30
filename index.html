@@ -1382,7 +1382,7 @@ function viewDashboard(){
           ${state.overheadCosts.map(o=>{ const part = overheadItemForRange(o, current.start, current.end); return `
             <tr style="${part?'':'opacity:.55;'}">
               <td class="pname">${esc(o.name)}</td>
-              <td><span class="tag">${FREQ_LABEL[o.frequency]}</span>${(o.frequency==='daily' && o.offDays && o.offDays.length)?` <span style="color:var(--muted); font-size:11.5px;">หยุด ${o.offDays.slice().sort().map(d=>WEEKDAY_SHORT[d]).join(' ')}</span>`:''}${o.frequency==='once'&&o.date?` <span style="color:var(--muted); font-size:11.5px;">${fmtDate(o.date).split(' ')[0]}</span>`:''}</td>
+              <td><span class="tag">${FREQ_LABEL[o.frequency]}</span>${payOf(o)==='transfer'?' <span class="ws-tag" style="background:#0ea5e9; color:#fff;">โอน</span>':''}${(o.frequency==='daily' && o.offDays && o.offDays.length)?` <span style="color:var(--muted); font-size:11.5px;">หยุด ${o.offDays.slice().sort().map(d=>WEEKDAY_SHORT[d]).join(' ')}</span>`:''}${o.frequency==='once'&&o.date?` <span style="color:var(--muted); font-size:11.5px;">${fmtDate(o.date).split(' ')[0]}</span>`:''}</td>
               <td class="num mono">฿${money(o.amount)}</td>
               <td class="num mono">${o.frequency==='once'?'—':'฿'+money(dailyRateOf(o))}</td>
               <td class="num mono"><b>${part?'฿'+money(part):'—'}</b></td>
@@ -2430,6 +2430,9 @@ function openOverheadModal(id){
         ${WEEKDAY_SHORT.map((w,i)=>`<label style="display:flex; align-items:center; gap:4px; padding:7px 11px; border:1px solid var(--line); border-radius:999px; background:var(--paper); font-size:13.5px; cursor:pointer;"><input type="checkbox" class="oh-off" value="${i}" ${(editing&&editing.offDays||[]).includes(i)?'checked':''} style="width:auto; margin:0;"> ${w}</label>`).join('')}
       </div>
     </div>
+    <div class="field"><label>จ่ายด้วย</label>
+      <select id="fOhPay"><option value="cash" ${payOf(editing)==='cash'?'selected':''}>เงินสด</option><option value="transfer" ${payOf(editing)==='transfer'?'selected':''}>เงินโอน</option></select>
+    </div>
     <div class="field-hint">รายการแบบรายเดือน/รายปีจะถูกคิดเฉลี่ยเป็นรายวันในการคำนวณกำไรสุทธิ</div>
   `;
   openModal(editing?'แก้ไขต้นทุนแฝง':'เพิ่มต้นทุนแฝง', body, `
@@ -2451,8 +2454,9 @@ function openOverheadModal(id){
     if(frequency==='once' && !dateVal){ toast('กรุณาเลือกวันที่','err'); return; }
     const date = frequency==='once' ? new Date(dateVal).toISOString() : null;
     const offDays = frequency==='daily' ? [...document.querySelectorAll('.oh-off:checked')].map(x=>+x.value) : [];
-    if(editing){ Object.assign(editing, {name, amount, frequency, date, offDays}); toast('แก้ไขแล้ว'); }
-    else{ state.overheadCosts.push({ id:uid('oh'), name, amount, frequency, date, offDays }); toast('เพิ่มต้นทุนแฝงแล้ว'); }
+    const pay = document.getElementById('fOhPay').value;
+    if(editing){ Object.assign(editing, {name, amount, frequency, date, offDays, pay}); toast('แก้ไขแล้ว'); }
+    else{ state.overheadCosts.push({ id:uid('oh'), name, amount, frequency, date, offDays, pay }); toast('เพิ่มต้นทุนแฝงแล้ว'); }
     saveState(); closeModal(); renderContent();
   };
 }
@@ -3511,9 +3515,10 @@ function cashOnHand(){
   const sum = (l,f,m)=> l.filter(x=>payOf(x)===m).reduce((a,x)=>a+f(x),0);
   const sCash = sum(sal,x=>x.totalAmount,'cash'), sBank = sum(sal,x=>x.totalAmount,'transfer');
   const pCash = sum(pur,x=>x.totalCost,'cash'), pBank = sum(pur,x=>x.totalCost,'transfer');
-  const overhead = overheadForRange(start, farEnd);   // paid out of cash
-  const cash = openCash + sCash - pCash - overhead, bank = openBank + sBank - pBank;
-  return { openCash, openBank, sCash, sBank, pCash, pBank, overhead, cash, bank, total: cash + bank };
+  const ovh = m => state.overheadCosts.filter(o=>payOf(o)===m).reduce((t,o)=> t + overheadItemForRange(o, start, farEnd), 0);
+  const oCash = ovh('cash'), oBank = ovh('transfer');
+  const cash = openCash + sCash - pCash - oCash, bank = openBank + sBank - pBank - oBank;
+  return { openCash, openBank, sCash, sBank, pCash, pBank, oCash, oBank, overhead: oCash + oBank, cash, bank, total: cash + bank };
 }
 function openCashModal(){
   const c = cashOnHand();
@@ -3525,7 +3530,7 @@ function openCashModal(){
       <div><span>เงินตั้งต้น</span><b>฿${money(c.openCash)}</b></div>
       <div><span>+ ขายได้เป็นเงินสด</span><b>฿${money(c.sCash)}</b></div>
       <div><span>− จ่ายซื้อของเป็นเงินสด</span><b>฿${money(c.pCash)}</b></div>
-      <div><span>− ต้นทุนแฝง (ค่าแรง ค่าไฟ ฯลฯ)</span><b>฿${money(c.overhead)}</b></div>
+      <div><span>− ต้นทุนแฝงที่จ่ายเงินสด</span><b>฿${money(c.oCash)}</b></div>
       <div style="border-top:2px solid var(--line);"><span><b>เงินสด (ตามระบบ)</b></span><b>${sg(c.cash)}</b></div>
     </div>
     <div class="cm-h">เงินในบัญชี</div>
@@ -3533,6 +3538,7 @@ function openCashModal(){
       <div><span>ยอดตั้งต้น</span><b>฿${money(c.openBank)}</b></div>
       <div><span>+ ขายได้เป็นเงินโอน</span><b>฿${money(c.sBank)}</b></div>
       <div><span>− จ่ายซื้อของเป็นเงินโอน</span><b>฿${money(c.pBank)}</b></div>
+      <div><span>− ต้นทุนแฝงที่จ่ายเงินโอน</span><b>฿${money(c.oBank)}</b></div>
       <div style="border-top:2px solid var(--line);"><span><b>เงินในบัญชี (ตามระบบ)</b></span><b>${sg(c.bank)}</b></div>
     </div>
     <div class="field"><label>นับเงินสดจริงตอนนี้ได้เท่าไหร่ (บาท)</label>
