@@ -687,6 +687,9 @@ html{ -webkit-text-size-adjust:100%; touch-action:manipulation; }
 .ws-toggle.on{ background:#0F1115; color:#fff; border-color:#0F1115; }
 .ws-toggle.on small{ color:rgba(255,255,255,.7); }
 .ws-toggle.on .ws-box{ background:var(--lime); border-color:var(--lime); }
+.pay-seg{ display:flex; gap:8px; margin:8px 0; }
+.pay-seg button{ flex:1; padding:11px 8px; border:1.5px solid var(--line); border-radius:14px; background:var(--paper); color:var(--ink); font-weight:700; font-size:14px; cursor:pointer; }
+.pay-seg button.on{ background:#0F1115; color:#fff; border-color:#0F1115; }
 .ws-tag{ display:inline-block; font-size:10.5px; font-weight:700; background:var(--lime); color:#111; border-radius:999px; padding:1px 8px; vertical-align:middle; }
 .ws-seg{ display:inline-flex; background:var(--paper); border-radius:999px; padding:4px; margin-bottom:6px; }
 .ws-seg button{ border:none; background:none; color:var(--muted); font:inherit; font-weight:600; padding:7px 20px; border-radius:999px; cursor:pointer; }
@@ -1261,15 +1264,14 @@ function viewDashboard(){
       <div><div class="dash-brand-name">${esc(state.shop.name)}</div></div>
     </div>` : ''}
 
-    ${(()=>{ const cc = cashOnHand(); return `
-    <div class="cash-card" id="cashCard" style="cursor:pointer; background:#0F1115; color:#fff; border-radius:22px; padding:20px 22px; margin-bottom:16px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 20px;">
-      <div>
-        <div style="font-size:14px; opacity:.75;">เงินสดในมือตอนนี้ (โดยประมาณ)</div>
-        <div class="mono" style="font-size:42px; font-weight:800; line-height:1.1; color:${cc.cash<0?'#FF8A80':'#D6F53C'};">${cc.cash<0?'−':''}฿${money(Math.abs(cc.cash))}</div>
+    ${(()=>{ const cc = cashOnHand(); const big = (v,col)=>`<div class="mono" style="font-size:34px; font-weight:800; line-height:1.1; color:${v<0?'#FF8A80':col};">${v<0?'−':''}฿${money(Math.abs(v))}</div>`; return `
+    <div class="cash-card" id="cashCard" style="cursor:pointer; background:#0F1115; color:#fff; border-radius:22px; padding:18px 22px; margin-bottom:16px;">
+      <div style="display:flex; flex-wrap:wrap; gap:14px 36px;">
+        <div><div style="font-size:13.5px; opacity:.75;">เงินสดในมือ</div>${big(cc.cash,'#D6F53C')}</div>
+        <div><div style="font-size:13.5px; opacity:.75;">เงินในบัญชี</div>${big(cc.bank,'#7DD3FC')}</div>
       </div>
-      <div style="font-size:13px; opacity:.8; line-height:1.7; text-align:right;">
-        ของในสต๊อก ≈ ฿${money(totalStockValue)}<br>
-        <u>แตะดูที่มา / นับเงินจริง</u>
+      <div style="font-size:13px; opacity:.8; margin-top:10px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 16px;">
+        <span>รวม ฿${money(cc.total)} · ของในสต๊อก ≈ ฿${money(totalStockValue)}</span><u>แตะดูที่มา / นับเงินจริง</u>
       </div>
     </div>`; })()}
     <div class="dash-grid">
@@ -1972,6 +1974,7 @@ function viewBuySell(mode){
         <div class="cart-items">${cartItemsHTML(mode)}</div>
         <div class="cart-foot">
           <div class="cart-total"><span class="lbl">${L.totalLbl}</span><span class="val">฿${money(cartAmount)}</span></div>
+          ${payToggleHTML()}
           ${!isSell ? `<div class="cart-profit-hint">กำไรโดยประมาณ ฿${money(cartProfit)}</div>` : ''}
           <button class="btn primary" data-checkout="${mode}" style="width:100%; justify-content:center; padding:12px;" ${!cart.length?'disabled':''}>${ic('receipt')} ${L.checkoutBtn}</button>
         </div>
@@ -2201,6 +2204,7 @@ function cartSheetFootHTML(mode){
   return `
     <div style="width:100%;">
       <div class="cart-total"><span class="lbl">${L.totalLbl}</span><span class="val">฿${money(cartTotalAmount(mode))}</span></div>
+      ${payToggleHTML()}
       ${mode!=='sell' ? `<div class="cart-profit-hint">กำไรโดยประมาณ ฿${money(cartTotalProfit(mode))}</div>` : ''}
       <button class="btn primary" id="sheetCheckout" style="width:100%; justify-content:center; padding:12px;" ${!cartArray(mode).length?'disabled':''}>${ic('receipt')} ${L.checkoutBtn}</button>
     </div>
@@ -2208,6 +2212,7 @@ function cartSheetFootHTML(mode){
 }
 function bindCartSheetOverlay(mode, overlay){
   bindCartEvents(overlay);
+  bindPayToggle(overlay);
   bindBillDate(overlay);
   attachCustomerAutofill(overlay, '#sheetPartyName', '#sheetPartyPhone', '#sheetPartyId', '#sheetPartyAddress');
   const clearBtn = overlay.querySelector('#sheetClear');
@@ -2281,13 +2286,13 @@ async function checkout(sellerNameArg, sellerPhoneArg, sellerIdArg, sellerAddrAr
   if(!txIds.buy || txIds.buy.sig!==sig) txIds.buy = { id:uid('pu'), date:new Date().toISOString(), sig };
   const sellerAddress = (sellerAddrArg != null ? sellerAddrArg : (document.getElementById('sellerAddress') ? document.getElementById('sellerAddress').value : '')).trim();
   const bd = resolveBillDate(txIds.buy.date); if(!bd) return;
-  const doc = { id:txIds.buy.id, date:bd.date, sellerName, sellerPhone, sellerIdCard, sellerAddress, items, totalCost, totalProfit };
+  const doc = { id:txIds.buy.id, date:bd.date, sellerName, sellerPhone, sellerIdCard, sellerAddress, items, totalCost, totalProfit, pay:payMethod };
   if(bd.backdated){ doc.backdated = true; doc.enteredAt = bd.enteredAt; }
   txBusy = true;
   const { error } = await sb.rpc('record_purchase', { doc });
   txBusy = false;
   if(error && error.code !== '23505'){ toast('บันทึกไม่สำเร็จ: '+friendlyErr(error),'err'); return; }
-  txIds.buy = null; billDateStr = '';
+  txIds.buy = null; billDateStr = ''; payMethod = 'cash';
   state.cart = [];
   saveState();
   await pullAll(true);
@@ -2318,7 +2323,7 @@ async function sellCheckout(buyerNameArg, buyerPhoneArg){
   const sig = JSON.stringify(items.map(i=>[i.mid,i.qty,i.sellPrice]));
   if(!txIds.sell || txIds.sell.sig!==sig) txIds.sell = { id:uid('sl'), date:new Date().toISOString(), sig };
   const bd = resolveBillDate(txIds.sell.date); if(!bd) return;
-  const doc = { id:txIds.sell.id, date:bd.date, buyerName, buyerPhone, items, totalAmount };
+  const doc = { id:txIds.sell.id, date:bd.date, buyerName, buyerPhone, items, totalAmount, pay:payMethod };
   if(bd.backdated){ doc.backdated = true; doc.enteredAt = bd.enteredAt; }
   if(wholesale) doc.wholesale = true;
   txBusy = true;
@@ -2329,7 +2334,7 @@ async function sellCheckout(buyerNameArg, buyerPhoneArg){
     if(/insufficient stock/i.test(error.message||'')){ await pullAll(true); renderContent(); }
     return;
   }
-  txIds.sell = null; billDateStr = '';
+  txIds.sell = null; billDateStr = ''; payMethod = 'cash';
   state.sellCart = [];
   saveState();
   await pullAll(true);
@@ -2729,6 +2734,7 @@ function receiptHTML(purchase){
       ${state.shop.logo ? `<div class="r-logo-wrap"><img src="${state.shop.logo}" alt="โลโก้ร้าน"></div>` : ''}
       <div class="r-shop">${esc(state.shop.name||'ร้านรับซื้อของเก่า')}</div>
       <div class="r-tag">ใบรับซื้อของเก่า</div>
+      <div class="r-meta">ชำระโดย: ${payLabel(purchase)}</div>
       ${state.shop.address ? `<div class="r-meta">${esc(state.shop.address)}</div>` : ''}
       ${state.shop.phone ? `<div class="r-meta">โทร ${esc(state.shop.phone)}</div>` : ''}
       ${state.shop.taxId ? `<div class="r-meta">เลขผู้เสียภาษี ${esc(state.shop.taxId)}</div>` : ''}
@@ -2809,7 +2815,7 @@ function billMetaHTML(doc){
   </div>`;
 }
 function billTagsHTML(d){
-  return (d.backdated ? ' <span class="ws-tag" style="background:#6366f1; color:#fff;">ย้อนหลัง</span>' : '') + ((d.edits&&d.edits.length) ? ' <span class="ws-tag" style="background:#f97316; color:#fff;">แก้ไข</span>' : '');
+  return (d.pay==='transfer' ? ' <span class="ws-tag" style="background:#0ea5e9; color:#fff;">โอน</span>' : '') + (d.backdated ? ' <span class="ws-tag" style="background:#6366f1; color:#fff;">ย้อนหลัง</span>' : '') + ((d.edits&&d.edits.length) ? ' <span class="ws-tag" style="background:#f97316; color:#fff;">แก้ไข</span>' : '');
 }
 function toLocalInput(iso){ const d = new Date(iso); return isNaN(d) ? '' : new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
 /* edit party info / date of an existing bill (admin). Every change is logged on the bill itself. Items are not editable: delete and re-enter instead. */
@@ -2822,6 +2828,7 @@ function openBillEditModal(kind, id){
   const fld = 'width:100%; box-sizing:border-box; padding:11px 14px; border:1px solid var(--line); border-radius:14px; background:var(--paper); color:var(--ink);';
   openModal('แก้ข้อมูลบิล '+(buy?'#':'#S')+String(doc.no).padStart(4,'0'), `
     ${fields.map(([k,label,mode])=>`<div class="field"><label>${label}</label><input data-bf="${k}" ${mode==='tel'?'type="tel" inputmode="tel"':mode==='numeric'?'inputmode="numeric"':''} style="${fld}" value="${esc(doc[k]||'')}"></div>`).join('')}
+    <div class="field"><label>ช่องทางชำระเงิน</label><select id="bfPay" style="${fld}"><option value="cash" ${payOf(doc)==='cash'?'selected':''}>เงินสด</option><option value="transfer" ${payOf(doc)==='transfer'?'selected':''}>เงินโอน</option></select></div>
     <div class="field"><label>วันที่/เวลาบิล</label><input id="bfDate" type="datetime-local" min="${startDateStr()}T00:00" max="${nowLocalInput()}" style="${fld}" value="${toLocalInput(doc.date)}"></div>
     <div class="field-hint">รายการสินค้าและยอดเงินแก้ไม่ได้ (ถ้าผิด ให้ลบบิลแล้วลงใหม่) ทุกการแก้ไขจะถูกจดไว้ในบิลว่าแก้อะไรจากอะไรเป็นอะไร</div>`,
     `<button class="btn" id="mCancel">ยกเลิก</button><button class="btn primary" id="mSave">บันทึก</button>`);
@@ -2832,6 +2839,8 @@ function openBillEditModal(kind, id){
       const v = document.querySelector('[data-bf="'+k+'"]').value.trim();
       if(v !== String(doc[k]||'')){ changes.push({ label, from:String(doc[k]||''), to:v }); nd[k] = v; }
     });
+    const pv = document.getElementById('bfPay').value;
+    if(pv !== payOf(doc)){ changes.push({ label:'ช่องทางชำระเงิน', from:payLabel(doc), to:pv==='transfer'?'เงินโอน':'เงินสด' }); nd.pay = pv; }
     const dv = document.getElementById('bfDate').value;
     if(dv && dv !== toLocalInput(doc.date)){
       const d = new Date(dv);
@@ -2888,6 +2897,7 @@ function saleReceiptHTML(sale){
       ${state.shop.logo ? `<div class="r-logo-wrap"><img src="${state.shop.logo}" alt="โลโก้ร้าน"></div>` : ''}
       <div class="r-shop">${esc(state.shop.name||'ร้านรับซื้อของเก่า')}</div>
       <div class="r-tag">${sale.wholesale?'ใบขายส่ง':'ใบขายของเก่า'}</div>
+      <div class="r-meta">ชำระโดย: ${payLabel(sale)}</div>
       ${state.shop.address ? `<div class="r-meta">${esc(state.shop.address)}</div>` : ''}
       ${state.shop.phone ? `<div class="r-meta">โทร ${esc(state.shop.phone)}</div>` : ''}
       ${state.shop.taxId ? `<div class="r-meta">เลขผู้เสียภาษี ${esc(state.shop.taxId)}</div>` : ''}
@@ -3450,35 +3460,64 @@ function filterProductCards(root, raw){
   });
   const none = document.getElementById('posNone'); if(none) none.style.display = total ? 'none' : '';
 }
+/* payment method of a bill: 'cash' (default for old bills) or 'transfer' */
+let payMethod = 'cash';
+function payOf(d){ return d && d.pay==='transfer' ? 'transfer' : 'cash'; }
+function payLabel(d){ return payOf(d)==='transfer' ? 'เงินโอน' : 'เงินสด'; }
+function payToggleHTML(){
+  return `<div class="pay-seg" role="group" aria-label="ช่องทางชำระเงิน"><button type="button" data-pay="cash" class="${payMethod==='cash'?'on':''}">เงินสด</button><button type="button" data-pay="transfer" class="${payMethod==='transfer'?'on':''}">เงินโอน</button></div>`;
+}
+function bindPayToggle(root){
+  root.querySelectorAll('[data-pay]').forEach(b=> b.onclick = ()=>{
+    payMethod = b.dataset.pay;
+    document.querySelectorAll('.pay-seg [data-pay]').forEach(x=> x.classList.toggle('on', x.dataset.pay===payMethod));
+  });
+}
 function cashOnHand(){
   const start = systemStart(), farEnd = addDays(startOfDay(new Date()),1);
-  const opening = Number(state.shop.openingCash)||0;
-  const sales = state.sales.filter(x=> new Date(x.date) >= start).reduce((a,x)=>a+x.totalAmount,0);
-  const bought = purchasesInRange(start, new Date(2100,0,1)).reduce((a,p)=>a+p.totalCost,0);
-  const overhead = overheadForRange(start, farEnd);
-  return { opening, sales, bought, overhead, cash: opening + sales - bought - overhead };   // cash in hand = opening + sales − purchases − overhead
+  const openCash = Number(state.shop.openingCash)||0, openBank = Number(state.shop.openingBank)||0;
+  const sal = state.sales.filter(x=> new Date(x.date) >= start);
+  const pur = purchasesInRange(start, new Date(2100,0,1));
+  const sum = (l,f,m)=> l.filter(x=>payOf(x)===m).reduce((a,x)=>a+f(x),0);
+  const sCash = sum(sal,x=>x.totalAmount,'cash'), sBank = sum(sal,x=>x.totalAmount,'transfer');
+  const pCash = sum(pur,x=>x.totalCost,'cash'), pBank = sum(pur,x=>x.totalCost,'transfer');
+  const overhead = overheadForRange(start, farEnd);   // paid out of cash
+  const cash = openCash + sCash - pCash - overhead, bank = openBank + sBank - pBank;
+  return { openCash, openBank, sCash, sBank, pCash, pBank, overhead, cash, bank, total: cash + bank };
 }
 function openCashModal(){
   const c = cashOnHand();
-  const flow = c.sales - c.bought - c.overhead;
-  openModal('เงินสดในมือ', `
+  const sg = v=> (v<0?'−':'')+'฿'+money(Math.abs(v));
+  openModal('เงินสด / เงินในบัญชี', `
+    <style>.dd-sum div{display:flex; flex-direction:row !important; justify-content:space-between; align-items:center;} .cm-h{font-weight:800; margin:6px 0 6px;}</style>
+    <div class="cm-h">เงินสดในมือ</div>
     <div class="dd-sum" style="flex-direction:column;">
-      <style>.dd-sum div{display:flex; flex-direction:row !important; justify-content:space-between; align-items:center;}</style>
-      <div><span>เงินตั้งต้น</span><b>฿${money(c.opening)}</b></div>
-      <div><span>+ เงินที่ขายได้</span><b class="pl-up">฿${money(c.sales)}</b></div>
-      <div><span>− จ่ายซื้อของ</span><b class="pl-down">฿${money(c.bought)}</b></div>
-      <div><span>− ต้นทุนแฝง (ค่าแรง ค่าไฟ ฯลฯ)</span><b class="pl-down">฿${money(c.overhead)}</b></div>
-      <div style="border-top:2px solid var(--line);"><span><b>เงินสดในมือ (ตามระบบ)</b></span><b>${c.cash<0?'−':''}฿${money(Math.abs(c.cash))}</b></div>
+      <div><span>เงินตั้งต้น</span><b>฿${money(c.openCash)}</b></div>
+      <div><span>+ ขายได้เป็นเงินสด</span><b>฿${money(c.sCash)}</b></div>
+      <div><span>− จ่ายซื้อของเป็นเงินสด</span><b>฿${money(c.pCash)}</b></div>
+      <div><span>− ต้นทุนแฝง (ค่าแรง ค่าไฟ ฯลฯ)</span><b>฿${money(c.overhead)}</b></div>
+      <div style="border-top:2px solid var(--line);"><span><b>เงินสด (ตามระบบ)</b></span><b>${sg(c.cash)}</b></div>
     </div>
-    <div class="field"><label>นับเงินจริงตอนนี้ได้เท่าไหร่ (บาท)</label>
-      <input id="cashCount" type="number" inputmode="decimal" step="0.01" placeholder="เช่น 12000">
-      <div class="field-hint">กรอกยอดที่นับได้จริงในมือ/ลิ้นชัก ระบบจะคำนวณเงินตั้งต้นให้เอง หลังจากนั้นตัวเลขจะขยับตามการซื้อ-ขายและตรงกับเงินจริง ถ้าไม่ตรงอีกเมื่อไหร่ นับแล้วกรอกใหม่ได้</div></div>`,
+    <div class="cm-h">เงินในบัญชี</div>
+    <div class="dd-sum" style="flex-direction:column;">
+      <div><span>ยอดตั้งต้น</span><b>฿${money(c.openBank)}</b></div>
+      <div><span>+ ขายได้เป็นเงินโอน</span><b>฿${money(c.sBank)}</b></div>
+      <div><span>− จ่ายซื้อของเป็นเงินโอน</span><b>฿${money(c.pBank)}</b></div>
+      <div style="border-top:2px solid var(--line);"><span><b>เงินในบัญชี (ตามระบบ)</b></span><b>${sg(c.bank)}</b></div>
+    </div>
+    <div class="field"><label>นับเงินสดจริงตอนนี้ได้เท่าไหร่ (บาท)</label>
+      <input id="cashCount" type="number" inputmode="decimal" step="0.01" placeholder="เว้นว่าง = ไม่เปลี่ยน"></div>
+    <div class="field"><label>ยอดเงินในบัญชีตอนนี้ (บาท)</label>
+      <input id="bankCount" type="number" inputmode="decimal" step="0.01" placeholder="เว้นว่าง = ไม่เปลี่ยน">
+      <div class="field-hint">กรอกยอดจริง ระบบจะคำนวณเงินตั้งต้นให้เอง หลังจากนั้นตัวเลขจะขยับตามการซื้อ-ขาย (ตามช่องทางที่เลือกในบิล) ถ้าไม่ตรงอีกเมื่อไหร่ กรอกใหม่ได้ บิลเก่าก่อนมีระบบนี้นับเป็นเงินสด</div></div>`,
     `<button class="btn ghost" id="mClose">ปิด</button><button class="btn primary" id="cashSave">บันทึกยอดที่นับ</button>`);
   document.getElementById('mClose').onclick = closeModal;
   document.getElementById('cashSave').onclick = ()=>{
-    const v = parseFloat(document.getElementById('cashCount').value);
-    if(isNaN(v)){ toast('กรอกยอดเงินที่นับได้','err'); return; }
-    state.shop.openingCash = Number((v - flow).toFixed(2)); saveState(); closeModal(); renderContent(); toast('บันทึกแล้ว');
+    const vc = parseFloat(document.getElementById('cashCount').value), vb = parseFloat(document.getElementById('bankCount').value);
+    if(isNaN(vc) && isNaN(vb)){ toast('กรอกยอดอย่างน้อยหนึ่งช่อง','err'); return; }
+    if(!isNaN(vc)) state.shop.openingCash = Number((vc - (c.cash - c.openCash)).toFixed(2));
+    if(!isNaN(vb)) state.shop.openingBank = Number((vb - (c.bank - c.openBank)).toFixed(2));
+    saveState(); closeModal(); renderContent(); toast('บันทึกแล้ว');
   };
 }
 function openDashDetail(kind){
@@ -3635,6 +3674,7 @@ function bindContentEvents(){
   });
   c.querySelectorAll('[data-cust]').forEach(tr=> tr.addEventListener('click', ()=> openCustomerModal(tr.dataset.cust)));
   bindBillDate(c);
+  bindPayToggle(c);
   attachCustomerAutofill(c, '#sellerName, #buyerName', '#sellerPhone, #buyerPhone', '#sellerIdCard', '#sellerAddress');
 
   // History sub-tabs
