@@ -1573,7 +1573,30 @@ function viewStock(){
   const list = state.materials.filter(m =>
     !q || m.name.toLowerCase().includes(q) || m.sku.toLowerCase().includes(q) || m.category.toLowerCase().includes(q)
   );
-  return `
+  const stockSum = (()=>{
+    const byUnit = {}; let cost = 0, sellVal = 0, profit = 0, unpriced = 0;
+    list.forEach(m=>{
+      const st = Math.max(0, m.stock||0); if(!st) return;
+      byUnit[m.unit] = (byUnit[m.unit]||0) + st;
+      cost += m.buyPrice*st;
+      if(m.sellPrice>0){ sellVal += m.sellPrice*st; profit += (m.sellPrice-m.buyPrice)*st; } else unpriced++;
+    });
+    return { byUnit, cost, sellVal, profit, unpriced };
+  })();
+  const stockSummaryHTML = `
+    <div class="dash-grid" style="margin-bottom:14px;">
+      <div class="stat-card"><div class="sc-top"><div class="sc-label">สต๊อกรวม${q?' (ที่ค้นหา)':''}</div></div>
+        <div class="sc-value" style="font-size:22px;">${Object.keys(stockSum.byUnit).length ? Object.entries(stockSum.byUnit).map(([u,v])=>formatQty(v)+' '+esc(u)).join(' · ') : '0'}</div>
+        <div class="sc-sub">${list.filter(m=>m.stock>0).length} ประเภทที่มีของ</div></div>
+      <div class="stat-card"><div class="sc-top"><div class="sc-label">มูลค่าสต๊อก (ต้นทุน)</div></div>
+        <div class="sc-value">฿${money(stockSum.cost)}</div><div class="sc-sub">ตามราคารับซื้อ</div></div>
+      <div class="stat-card"><div class="sc-top"><div class="sc-label">ถ้าขายหมด</div></div>
+        <div class="sc-value">฿${money(stockSum.sellVal)}</div><div class="sc-sub">ตามราคาขายที่ตั้งไว้</div></div>
+      <div class="stat-card"><div class="sc-top"><div class="sc-label">กำไรรวม (ถ้าขายหมด)</div></div>
+        <div class="sc-value ${plClass(stockSum.profit)}">${plMoney(stockSum.profit)}</div>
+        <div class="sc-sub">${stockSum.unpriced ? stockSum.unpriced+' ประเภทยังไม่ตั้งราคาขาย (ไม่นับ)' : 'ราคาขาย − ราคารับซื้อ'}</div></div>
+    </div>`;
+  return stockSummaryHTML + `
     <div class="panel">
       <div class="panel-head">
         <h2>ประเภทของเก่าทั้งหมด (${state.materials.length})</h2>
