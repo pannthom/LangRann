@@ -1372,24 +1372,26 @@ function viewDashboard(){
 
     <div class="panel" style="margin-bottom:18px;">
       <div class="panel-head">
-        <h2>ต้นทุนแฝง / ค่าใช้จ่ายประจำ</h2>
+        <h2>ต้นทุนแฝง / ค่าใช้จ่ายประจำ <span style="font-weight:500; color:var(--muted); font-size:13px;">· ช่วง ${periodLabel(period)}</span></h2>
         <button class="btn primary small" id="btnAddOverhead">${ic('plus')} เพิ่มรายการ</button>
       </div>
       ${state.overheadCosts.length ? `
       <div class="table-scroll"><table>
-        <thead><tr><th>รายการ</th><th>ความถี่</th><th class="num">จำนวนเงิน</th><th class="num">เฉลี่ย/วัน</th><th class="num">จัดการ</th></tr></thead>
+        <thead><tr><th>รายการ</th><th>ความถี่</th><th class="num">จำนวนเงิน</th><th class="num">เฉลี่ย/วัน</th><th class="num">ช่วงนี้</th><th class="num">จัดการ</th></tr></thead>
         <tbody>
-          ${state.overheadCosts.map(o=>`
-            <tr>
+          ${state.overheadCosts.map(o=>{ const part = overheadItemForRange(o, current.start, current.end); return `
+            <tr style="${part?'':'opacity:.55;'}">
               <td class="pname">${esc(o.name)}</td>
               <td><span class="tag">${FREQ_LABEL[o.frequency]}</span>${(o.frequency==='daily' && o.offDays && o.offDays.length)?` <span style="color:var(--muted); font-size:11.5px;">หยุด ${o.offDays.slice().sort().map(d=>WEEKDAY_SHORT[d]).join(' ')}</span>`:''}${o.frequency==='once'&&o.date?` <span style="color:var(--muted); font-size:11.5px;">${fmtDate(o.date).split(' ')[0]}</span>`:''}</td>
               <td class="num mono">฿${money(o.amount)}</td>
               <td class="num mono">${o.frequency==='once'?'—':'฿'+money(dailyRateOf(o))}</td>
+              <td class="num mono"><b>${part?'฿'+money(part):'—'}</b></td>
               <td class="num">
                 <button class="btn small icon-only" data-edit-overhead="${o.id}" title="แก้ไข">${ic('edit')}</button>
                 <button class="btn small icon-only danger" data-del-overhead="${o.id}" title="ลบ">${ic('trash')}</button>
               </td>
-            </tr>`).join('')}
+            </tr>`; }).join('')}
+          <tr><td colspan="4" style="text-align:right;"><b>รวม ${periodLabel(period)}</b></td><td class="num mono"><b>฿${money(overhead)}</b></td><td></td></tr>
         </tbody>
       </table></div>` : `<div class="empty">${ic('cash')}<div>ยังไม่มีรายการต้นทุนแฝง</div><div class="hint">เพิ่มค่าแรง ค่าน้ำมัน ค่าไฟ ฯลฯ เพื่อให้กำไรสุทธิแม่นยำขึ้น</div></div>`}
     </div>
@@ -2382,18 +2384,17 @@ function dailyRateOf(o){
 const DEFAULT_START_DATE = '2026-11-23';
 function startDateStr(){ const v = state.shop && state.shop.startDate; return /^\d{4}-\d{2}-\d{2}$/.test(v||'') ? v : DEFAULT_START_DATE; }
 function systemStart(){ return new Date(startDateStr()+'T00:00:00'); }
-function overheadForRange(start, end){
+function overheadItemForRange(o, start, end){
   const ss = systemStart(); if(start < ss) start = ss;
   const days = Math.max(0, Math.round((end-start)/86400000));
-  let total = 0;
-  state.overheadCosts.forEach(o=>{
-    if(o.frequency==='once'){
-      if(o.date){ const d = new Date(o.date); if(d>=start && d<end) total += o.amount; }
-    }else{
-      total += dailyRateOf(o) * paidDays(o, start, end, days);
-    }
-  });
-  return total;
+  if(o.frequency==='once'){
+    if(o.date){ const d = new Date(o.date); if(d>=start && d<end) return o.amount; }
+    return 0;
+  }
+  return dailyRateOf(o) * paidDays(o, start, end, days);
+}
+function overheadForRange(start, end){
+  return state.overheadCosts.reduce((t,o)=> t + overheadItemForRange(o, start, end), 0);
 }
 /* a daily cost (e.g. wages) is not paid on its days off (o.offDays = weekday numbers 0=Sun..6=Sat) */
 function paidDays(o, start, end, days){
