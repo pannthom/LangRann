@@ -911,6 +911,7 @@ function fmtDate(iso){
   const d = new Date(iso);
   return d.toLocaleDateString('th-TH',{day:'2-digit',month:'2-digit',year:'numeric'}) + ' ' + d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
 }
+function fmtDay(d){ return new Date(d).toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'}); }
 function startOfDay(d){ const x=new Date(d); x.setHours(0,0,0,0); return x; }
 function startOfWeek(d){ const x=startOfDay(d); const day=(x.getDay()+6)%7; x.setDate(x.getDate()-day); return x; }
 function startOfMonth(d){ const x=startOfDay(d); x.setDate(1); return x; }
@@ -1270,7 +1271,8 @@ function viewDashboard(){
         <div><div style="font-size:13.5px; opacity:.75;">เงินสดในมือ</div>${big(cc.cash,'#D6F53C')}</div>
         <div><div style="font-size:13.5px; opacity:.75;">เงินในบัญชี</div>${big(cc.bank,'#7DD3FC')}</div>
       </div>
-      <div style="font-size:13px; opacity:.8; margin-top:10px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 16px;">
+      <div style="font-size:13.5px; margin-top:12px; padding:5px 12px; border-radius:999px; display:inline-block; background:${cashAsOf().past?'#F59E0B':'rgba(255,255,255,.14)'}; color:${cashAsOf().past?'#111':'#fff'}; font-weight:700;">${cashAsOf().past ? 'ยอด ณ สิ้นวันที่ '+fmtDay(cashAsOf().ref)+' (ย้อนหลัง)' : 'ยอด ณ ตอนนี้ · '+fmtDate(new Date().toISOString())}</div>
+      <div style="font-size:13px; opacity:.8; margin-top:8px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 16px;">
         <span>รวม ฿${money(cc.total)} · ของในสต๊อก ≈ ฿${money(totalStockValue)}</span><u>แตะดูที่มา / นับเงินจริง</u>
       </div>
     </div>`; })()}
@@ -3473,11 +3475,15 @@ function bindPayToggle(root){
     document.querySelectorAll('.pay-seg [data-pay]').forEach(x=> x.classList.toggle('on', x.dataset.pay===payMethod));
   });
 }
+function cashAsOf(){   // end of the day picked in "ดูย้อนหลัง", otherwise now
+  const r = dashRefDate();
+  return r ? { end: addDays(startOfDay(r),1), past: true, ref: r } : { end: addDays(startOfDay(new Date()),1), past: false, ref: new Date() };
+}
 function cashOnHand(){
-  const start = systemStart(), farEnd = addDays(startOfDay(new Date()),1);
+  const asOf = cashAsOf(), start = systemStart(), farEnd = asOf.end;
   const openCash = Number(state.shop.openingCash)||0, openBank = Number(state.shop.openingBank)||0;
-  const sal = state.sales.filter(x=> new Date(x.date) >= start);
-  const pur = purchasesInRange(start, new Date(2100,0,1));
+  const sal = state.sales.filter(x=>{ const d = new Date(x.date); return d >= start && d < farEnd; });
+  const pur = purchasesInRange(start, farEnd);
   const sum = (l,f,m)=> l.filter(x=>payOf(x)===m).reduce((a,x)=>a+f(x),0);
   const sCash = sum(sal,x=>x.totalAmount,'cash'), sBank = sum(sal,x=>x.totalAmount,'transfer');
   const pCash = sum(pur,x=>x.totalCost,'cash'), pBank = sum(pur,x=>x.totalCost,'transfer');
@@ -3488,7 +3494,7 @@ function cashOnHand(){
 function openCashModal(){
   const c = cashOnHand();
   const sg = v=> (v<0?'−':'')+'฿'+money(Math.abs(v));
-  openModal('เงินสด / เงินในบัญชี', `
+  openModal('เงินสด / เงินในบัญชี · '+(cashAsOf().past ? 'สิ้นวันที่ '+fmtDay(cashAsOf().ref) : 'ตอนนี้'), `
     <style>.dd-sum div{display:flex; flex-direction:row !important; justify-content:space-between; align-items:center;} .cm-h{font-weight:800; margin:6px 0 6px;}</style>
     <div class="cm-h">เงินสดในมือ</div>
     <div class="dd-sum" style="flex-direction:column;">
