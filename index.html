@@ -979,8 +979,7 @@ function renderRaw(){
   if(!tabs.some(t=>t.id===state.ui.tab)) state.ui.tab = tabs[0].id;
   const tabMeta = tabs.find(t=>t.id===state.ui.tab) || tabs[0];
   const todayPurchases = state.purchases.filter(p=>isToday(p.date));
-  const todaySales = state.sales.filter(p=>isToday(p.date) && new Date(p.date) >= systemStart());
-  const todayProfit = sumSaleProfit(todaySales);
+  const todayProfit = todayPurchases.reduce((a,p)=>a+billProfit(p),0);   // expected profit from goods bought today
 
   app.innerHTML = `
     <aside class="sidebar">
@@ -1004,7 +1003,7 @@ function renderRaw(){
         <h1>${tabMeta.label}</h1>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           ${isAdmin()
-            ? `<div class="stat">กำไรจากขายวันนี้ <b class="${todayProfit<0?'loss':'profit'}">${plMoney(todayProfit)}</b> · ขาย ${todaySales.length} บิล · รับซื้อ ${todayPurchases.length}</div>`
+            ? `<div class="stat">กำไรจากการซื้อวันนี้ <b class="${todayProfit<0?'loss':'profit'}">${plMoney(todayProfit)}</b> · รับซื้อ ${todayPurchases.length} บิล</div>`
             : `<div class="stat">${esc(profile ? profile.username : '')} · รับซื้อวันนี้ <b>${todayPurchases.length}</b> รายการ</div>`}
           <button class="btn small theme-btn" id="btnTheme" title="เปลี่ยนโหมดสี"></button>
           <button class="btn small" id="btnLogout" title="ออกจากระบบ">ออกจากระบบ</button>
